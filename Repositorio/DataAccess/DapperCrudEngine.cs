@@ -1,0 +1,1631 @@
+﻿using Dapper;
+using MiApp.Repository.ErrorController;
+using MiApp.Repository.Repositorio.DataAccess;
+using System.Collections;
+using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
+using System.Data;
+using System.Diagnostics;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+namespace MiApp.Repository.DataAccess
+{
+    public interface IDapperCrudEngine {
+        Task<QueryResult<int>> InsertBeginTrandAsync<T>(QueryOptions _Option,T entity,string Usuario,IDbConnection conn,IDbTransaction trans,bool returnKey = true,string keyName = "");
+        Task<QueryResult<T>> GetAllAsync<T>(QueryOptions _Option) where T : class;
+        Task<QueryResult<T>> GetAllBeginTransAsync<T>(QueryOptions _Option,IDbConnection conn,IDbTransaction trans,bool OptionForUpdate);
+        Task<QueryResult<int>> InsertAsync<T>(QueryOptions _Option, T entity, string Usuario, bool returnKey = true);
+        Task<QueryResult<int>> InsertDynamicWithValidationAsync(QueryOptions _Option, string Usuario, bool returnKey = false, string keyName = "");
+        Task<QueryResult<bool>> UpdateAsync<T>(QueryOptions _Option, T entity, string Usuario);
+        Task<QueryResult<bool>> UpdateDynamicWithValidationAsync(QueryOptions _Option, string Usuario);
+        Task<QueryResult<bool>> DeleteBeginTransAsync<T>(QueryOptions _Option, IDbConnection conn, IDbTransaction trans);
+        Task<QueryResult<bool>> DeleteAsync<T>(QueryOptions _Option);
+        QueryOptions CreateQuery();
+
+    }
+    public class DapperCrudEngine : IDapperCrudEngine
+    {
+        public IDbConnectionFactory DBconexion { get; set; }
+        public QueryOptions _QueryOptions { get; set; } = new QueryOptions();
+
+        // Constructor
+        public DapperCrudEngine(IDbConnectionFactory _DB)
+        {
+            DBconexion = _DB;
+        }
+        
+        public async Task<QueryResult<T>> GetAllAsync<T>(QueryOptions _Option) where T : class
+        {
+            var ProviderBD = DBconexion.ProviderBsd();
+            // Reemplaza la declaración original:
+            // IDbConnection conn = null;
+
+            // Por esta declaración inicializada con el operador null-forgiving:
+            IDbConnection? conn = null;
+            var result = new QueryResult<T>();
+            var RetBuild = new RetBuild { Sql = string.Empty, ErrorCodes = string.Empty };
+            // Reemplaza la línea:
+            // DynamicParameters dynamicParams = null;
+            // Por la siguiente línea para evitar CS8600:
+            DynamicParameters dynamicParams = new DynamicParameters();
+            var stopwatch = Stopwatch.StartNew();
+
+            try
+            {
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+                RetBuild = BuildSql(_Option, ProviderBD);
+
+                if (RetBuild.ErrorCodes != "YES")
+                {
+                    result.ErrorMessage = RetBuild.ErrorCodes;
+                    result.Message = RetBuild.ErrorCodes;
+                    return result;
+                }
+
+                dynamicParams = new DynamicParameters();
+                if (_Option.Filters != null)
+                {
+                    foreach (var kvp in _Option.Filters)
+                    {
+                        dynamicParams.Add(kvp.Key, kvp.Value);
+                    }
+                }
+
+                result.SqlGeneral = ConstruirSqlConParametros(RetBuild.Sql, dynamicParams);
+                stopwatch.Start();
+                result.Data = [.. await conn.QueryAsync<T>(RetBuild.Sql, dynamicParams)];
+                stopwatch.Stop();
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(
+                        RetBuild.Sql,
+                        dynamicParams ?? new DynamicParameters(), // Fix: asegura que nunca sea nulo
+                        _Option.TableName,
+                        "Miguel",
+                        result,
+                        true,
+                        stopwatch.ElapsedMilliseconds,
+                        "GetAllAsync",
+                        result.ErrorCode != 0 ? result.ErrorMessage : ""
+                    );
+                }
+
+                result.TotalRecords = result.Data.Count();
+                result.ErrorCode = 0;
+                result.ErrorMessage = "YES";
+                result.Message = "YES";
+                result.Success = true;
+                return result;
+            }
+            catch (Exception ex)
+            {
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(
+                        RetBuild.Sql,
+                        dynamicParams ?? new DynamicParameters(), // Fix: asegura que nunca sea nulo
+                        _Option.TableName,
+                        "Miguel",
+                        result,
+                        true,
+                        stopwatch.ElapsedMilliseconds,
+                        "GetAllAsync",
+                        result.ErrorCode != 0 ? result.ErrorMessage : ""
+                    );
+                }
+
+                result.Data = Enumerable.Empty<T>();
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.ErrorMessage = "GetAllAsync " + ex.Message;
+                result.Message = "GetAllAsync " + ex.Message;
+                return result;
+            }
+            finally
+            {
+                conn?.Dispose();
+            }
+        }
+        public async Task<QueryResult<int>> InsertBeginTrandAsync<T>(QueryOptions _Option,
+                                                                    T entity,
+                                                                    string Usuario,
+                                                                    IDbConnection conn,
+                                                                    IDbTransaction trans,
+                                                                    bool returnKey = true,
+                                                                    string keyName = "") 
+        {
+            var result = new QueryResult<int>();
+            var stopwatch = new Stopwatch();
+            var _parametros = new DynamicParameters();
+            string sql = "";
+
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                    throw new ArgumentException("TableName es obligatorio");
+
+                if (_Option.CampoParameterRegla == null || _Option.CampoParameterRegla.Count == 0)
+                    throw new ArgumentException("Campos requeridos");
+
+                if (_Option.ReglasValidacionCampo == null || _Option.ReglasValidacionCampo.Count == 0)
+                    throw new ArgumentException("Valores requeridos");
+
+                var provider = DBconexion.ProviderBsd;
+                var columnas = string.Join(",", _Option.CampoParameterRegla.Select(c => Sanitize(c.Nombre)));
+                var parametros = string.Join(",", _Option.CampoParameterRegla.Select(c => "@" + c.Nombre));
+                sql = $"INSERT INTO {Sanitize(_Option.TableName)} ({columnas}) VALUES ({parametros})";
+
+                if (returnKey && !string.IsNullOrWhiteSpace(keyName))
+                {
+                    switch (provider.ToString())
+                    {
+                        case "sqlserver":
+                            sql += "; SELECT CAST(SCOPE_IDENTITY() as int);";
+                            break;
+                        case "mysql":
+                            sql += "; SELECT LAST_INSERT_ID();";
+                            break;
+                        case "postgresql":
+                            sql += $" RETURNING {Sanitize(keyName)};";
+                            break;
+                        default:
+                            throw new NotSupportedException($"Proveedor no soportado: {provider}");
+                    }
+                }
+
+                stopwatch.Start();
+
+                if (returnKey)
+                {
+                    var insertedId = await conn.ExecuteScalarAsync<int>(sql, _Option.ReglasValidacionCampo, trans);
+                    result.Data = new[] { insertedId };
+                }
+                else
+                {
+                    await conn.ExecuteAsync(sql, _Option.ReglasValidacionCampo, trans);
+                    result.Data = Enumerable.Empty<int>();
+                }
+
+                stopwatch.Stop();
+
+                result.TotalRecords = 1;
+                result.ErrorCode = 0;
+                result.ErrorMessage = "YES";
+                result.Message = "YES";
+                result.Success = true;
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "InsertBeginTrandAsync", result.Message);
+                }
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Data = Enumerable.Empty<int>();
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.ErrorMessage = "InsertAsync error: " + ex.Message;
+                result.Message = "InsertAsync error: " + ex.Message;
+                result.Success = false;
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "InsertBeginTrandAsync", result.Message);
+                }
+
+                return result;
+            }
+        }
+
+
+
+        public async Task<QueryResult<T>> GetAllBeginTransAsync<T>(QueryOptions _Option,
+                                                                    IDbConnection conn,
+                                                                    IDbTransaction trans,
+                                                                    bool OptionForUpdate)
+        {
+            string ProviderBD = DBconexion.ProviderBsd();
+            var result = new QueryResult<T>();
+            var dynamicParams = new DynamicParameters();
+            var stopwatch = Stopwatch.StartNew();
+            var RetBuild = new RetBuild { Sql = string.Empty, ErrorCodes = string.Empty };
+
+            try
+            {
+                // Construir SQL base
+                RetBuild = BuildSql(_Option, ProviderBD);
+                if (RetBuild.ErrorCodes != "YES")
+                {
+                    result.ErrorMessage = RetBuild.ErrorCodes;
+                    result.Message = RetBuild.ErrorCodes;
+                    return result;
+                }
+
+                // Agregar parámetros
+                if (_Option.Filters != null)
+                {
+                    foreach (var kvp in _Option.Filters)
+                    {
+                        dynamicParams.Add(kvp.Key, kvp.Value);
+                    }
+                }
+
+                // Extender SQL con FOR UPDATE si aplica
+                string sqlFinal = RetBuild.Sql;
+                if (OptionForUpdate)
+                {
+                    switch (ProviderBD.ToLower())
+                    {
+                        case "mysql":
+                        case "mariadb":
+                        case "postgresql":
+                            sqlFinal += " FOR UPDATE";
+                            break;
+                        case "sqlserver":
+                            // Insertar WITH (UPDLOCK) en FROM si posible
+                            sqlFinal = InsertSqlServerLockHint(sqlFinal);
+                            break;
+                    }
+                }
+
+                result.SqlGeneral = ConstruirSqlConParametros(sqlFinal, dynamicParams);
+
+                // Ejecutar consulta
+                result.Data = await conn.QueryAsync<T>(sqlFinal, _Option.Filters, trans);
+                stopwatch.Stop();
+
+                // Auditoría
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(
+                        sqlFinal,
+                        dynamicParams,
+                        _Option.TableName,
+                        "Miguel",
+                        result,
+                        true,
+                        stopwatch.ElapsedMilliseconds,
+                        "GetAllBeginTransAsync",
+                        result.ErrorCode != 0 ? result.ErrorMessage : ""
+                    );
+                }
+
+                result.TotalRecords = result.Data.Count();
+                result.ErrorCode = 0;
+                result.ErrorMessage = "YES";
+                result.Message = "YES";
+                result.Success = true;
+                return result;
+            }
+            catch (Exception ex)
+            {
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(
+                        RetBuild.Sql,
+                        dynamicParams,
+                        _Option.TableName,
+                        "Miguel",
+                        result,
+                        false,
+                        stopwatch.ElapsedMilliseconds,
+                        "GetAllBeginTransAsync",
+                        ex.Message
+                    );
+                }
+
+                result.Data = Enumerable.Empty<T>();
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.ErrorMessage = "GetAllBeginTransAsync " + ex.Message;
+                result.Message = "GetAllBeginTransAsync " + ex.Message;
+                return result;
+            }
+        }
+
+
+
+        public async Task<QueryResult<int>> InsertAsync<T>(QueryOptions _Option,T entity,string Usuario,bool returnKey = true)
+        {
+            var result = new QueryResult<int>();
+            IDbConnection? conn = null;
+            var stopwatch = new Stopwatch();
+            var _parametros = new DynamicParameters();
+            string sql = string.Empty;
+
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                    throw new ArgumentException("TableName es obligatorio");
+
+                if (_Option.UseValidateCampos.HasValue && _Option.UseValidateCampos == true)
+                {
+                    var errores = ValidarCamposDinamicos(_Option.ReglasValidacionCampo, _Option.CampoParameterRegla);
+                    if (errores.Any())
+                    {
+                        result.ErrorCode = 400;
+                        result.ErrorMessage = "Errores de validación";
+                        result.Message = "Errores de validación";
+                        result.Success = false;
+                        result.ValidationErrors = errores;
+                        return result;
+                    }
+                }
+
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+                var provider = DBconexion.ProviderBsd;
+
+                // Detectar propiedad marcada con <Key>
+                var tipo = typeof(T);
+                var keyProp = tipo.GetProperties()
+                                  .FirstOrDefault(p => p.GetCustomAttributes(typeof(KeyAttribute), true).Any());
+
+                if (returnKey && keyProp == null)
+                    throw new InvalidOperationException("No se encontró propiedad marcada con <Key> en el modelo.");
+
+                // Construir columnas y valores excluyendo la clave si se va a retornar
+                var props = returnKey
+                    ? tipo.GetProperties().Where(p => p.Name != keyProp.Name)
+                    : tipo.GetProperties();
+
+                var columns = string.Join(",", props.Select(p => Sanitize(p.Name)));
+                var values = string.Join(",", props.Select(p => "@" + p.Name));
+
+                // Verificación de duplicados
+                if (_Option.CampoParameterRegla != null)
+                {
+                    foreach (var campo in _Option.CampoParameterRegla.Where(c => c.CampoTipo.EsUnico))
+                    {
+                        var valor = _Option.ReglasValidacionCampo[campo.Nombre];
+                        var existeSql = $"SELECT COUNT(*) FROM {Sanitize(_Option.TableName)} WHERE {Sanitize(campo.Nombre)} = @{campo.Nombre}_check";
+                        var checkParams = new DynamicParameters();
+                        checkParams.Add(campo.Nombre + "_check", valor);
+                        var existe = await conn.ExecuteScalarAsync<int>(existeSql, checkParams);
+                        if (existe > 0)
+                        {
+                            result.ErrorCode = 409;
+                            result.ErrorMessage = $"Ya existe un registro con el valor '{valor}' en el campo '{campo.Nombre}'";
+                            result.Message = $"Ya existe un registro con el valor '{valor}' en el campo '{campo.Nombre}'";
+                            result.Success = false;
+                            result.ValidationErrors.Add(new ValidationError
+                            {
+                                Field = campo.Nombre,
+                                Message = "Registro duplicado",
+                                Type = "Unique",
+                                AttemptedValue = valor
+                            });
+                            return result;
+                        }
+                    }
+                }
+
+                // Construir SQL según proveedor
+                sql = $"INSERT INTO {Sanitize(_Option.TableName)} ({columns}) VALUES ({values})";
+
+                if (returnKey)
+                {
+                    switch (provider.ToString())
+                    {
+                        case "sqlserver":
+                            sql += "; SELECT CAST(SCOPE_IDENTITY() as int);";
+                            break;
+                        case "mysql":
+                            sql += "; SELECT LAST_INSERT_ID();";
+                            break;
+                        case "postgresql":
+                            sql += $" RETURNING {Sanitize(keyProp.Name)};";
+                            break;
+                        default:
+                            throw new NotSupportedException($"Proveedor no soportado: {provider}");
+                    }
+                }
+
+                _parametros = ConvertirEntidadADynamicParameters(entity);
+
+                // Ejecutar y devolver resultado
+                stopwatch.Start();
+                if (returnKey)
+                {
+                    var insertedId = await conn.ExecuteScalarAsync<int>(sql, entity);
+                    result.Data = new[] { insertedId };
+                }
+                else
+                {
+                    await conn.ExecuteAsync(sql, entity);
+                    result.Data = Enumerable.Empty<int>();
+                }
+                stopwatch.Stop();
+
+                result.TotalRecords = 1;
+                result.ErrorCode = 0;
+                result.ErrorMessage = "YES";
+                result.Message = "YES";
+                result.Success = true;
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "InsertAsync", result.Message);
+                }
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Data = Enumerable.Empty<int>();
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.ErrorMessage = $"InsertAsync error: {ex.Message}";
+                result.Message = $"InsertAsync error: {ex.Message}";
+                result.Success = false;
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "InsertAsync", result.Message);
+                }
+
+                return result;
+            }
+            finally
+            {
+                conn?.Dispose();
+            }
+        }
+        public async Task<QueryResult<int>> InsertDynamicWithValidationAsync(QueryOptions _Option,string Usuario,bool returnKey = false,string keyName = "")
+        {
+            var result = new QueryResult<int>();
+            IDbConnection? conn = null;
+            string sql = "";
+            var stopwatch = new Stopwatch();
+            var _parametros = new DynamicParameters();
+
+            try
+            {
+                // Validaciones básicas
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                    throw new ArgumentException("TableName es obligatorio");
+
+                if (_Option.CampoParameterRegla == null || !_Option.CampoParameterRegla.Any())
+                    throw new ArgumentException("Campos requeridos");
+
+                if (_Option.ReglasValidacionCampo == null || !_Option.ReglasValidacionCampo.Any())
+                    throw new ArgumentException("Valores requeridos");
+
+                // Validación dinámica
+                var errores = new List<ValidationError>();
+                if (_Option.UseValidateCampos.HasValue && _Option.UseValidateCampos.Value)
+                {
+                    errores = ValidarCamposDinamicos(_Option.ReglasValidacionCampo, _Option.CampoParameterRegla);
+                    if (errores.Any())
+                    {
+                        result.ErrorCode = 400;
+                        result.ErrorMessage = "Errores de validación";
+                        result.Message = "Errores de validación";
+                        result.Success = false;
+                        result.ValidationErrors = errores;
+                        return result;
+                    }
+                }
+
+                // Abrir conexión
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+                var provider = DBconexion.ProviderBsd;
+
+                var columnas = string.Join(",", _Option.CampoParameterRegla.Select(c => Sanitize(c.Nombre)));
+                var parametros = string.Join(",", _Option.CampoParameterRegla.Select(c => "@" + c.Nombre));
+                sql = $"INSERT INTO {Sanitize(_Option.TableName)} ({columnas}) VALUES ({parametros})";
+
+                if (returnKey && !string.IsNullOrWhiteSpace(keyName))
+                {
+                    switch (provider.ToString())
+                    {
+                        case "sqlserver":
+                            sql += "; SELECT CAST(SCOPE_IDENTITY() as int);";
+                            break;
+                        case "mysql":
+                            sql += "; SELECT LAST_INSERT_ID();";
+                            break;
+                        case "postgresql":
+                            sql += $" RETURNING {Sanitize(keyName)};";
+                            break;
+                        default:
+                            throw new NotSupportedException($"Proveedor no soportado: {provider}");
+                    }
+                }
+
+                _parametros = new DynamicParameters();
+                foreach (var kvp in _Option.ReglasValidacionCampo)
+                {
+                    _parametros.Add(kvp.Key, kvp.Value);
+                }
+
+                // Verificación de duplicados
+                foreach (var campo in _Option.CampoParameterRegla.Where(c => c.CampoTipo.EsUnico))
+                {
+                    var valor = _Option.ReglasValidacionCampo[campo.Nombre];
+                    var existeSql = $"SELECT COUNT(*) FROM {Sanitize(_Option.TableName)} WHERE {Sanitize(campo.Nombre)} = @{campo.Nombre}_check";
+                    var checkParams = new DynamicParameters();
+                    checkParams.Add(campo.Nombre + "_check", valor);
+                    var existe = await conn.ExecuteScalarAsync<int>(existeSql, checkParams);
+                    if (existe > 0)
+                    {
+                        result.ErrorCode = 409;
+                        result.ErrorMessage = $"Ya existe un registro con el valor '{valor}' en el campo '{campo.Nombre}'";
+                        result.Message = "Registro duplicado";
+                        result.Success = false;
+                        result.ValidationErrors.Add(new ValidationError
+                        {
+                            Field = campo.Nombre,
+                            Message = "Registro duplicado",
+                            Type = "Unique",
+                            AttemptedValue = valor
+                        });
+                        return result;
+                    }
+                }
+
+                // Ejecutar consulta
+                stopwatch.Start();
+                if (returnKey)
+                {
+                    var insertedId = await conn.ExecuteScalarAsync<int>(sql, _Option.ReglasValidacionCampo);
+                    result.Data = new[] { insertedId };
+                }
+                else
+                {
+                    await conn.ExecuteAsync(sql, _Option.ReglasValidacionCampo);
+                    result.Data = Enumerable.Empty<int>();
+                }
+                stopwatch.Stop();
+
+                result.TotalRecords = 1;
+                result.ErrorCode = 0;
+                result.ErrorMessage = "YES";
+                result.Message = "YES";
+                result.Success = true;
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "InsertDynamicWithValidationAsync", result.Message);
+                }
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Data = Enumerable.Empty<int>();
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.ErrorMessage = $"InsertDynamicWithValidationAsync error: {ex.Message}";
+                result.Message = $"InsertDynamicWithValidationAsync error: {ex.Message}";
+                result.Success = false;
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "InsertDynamicWithValidationAsync", result.Message);
+                }
+
+                return result;
+            }
+            finally
+            {
+                conn?.Dispose();
+            }
+        }
+
+        private string Sanitize(string nombreCampo, string proveedorBD)
+        {
+            switch (proveedorBD?.ToLower())
+            {
+                case "sqlserver":
+                    return $"[{nombreCampo}]";
+                case "mysql":
+                case "mariadb":
+                    return $"`{nombreCampo}`";
+                case "postgresql":
+                    return $"\"{nombreCampo}\"";
+                default:
+                    return nombreCampo; // Sin delimitador
+            }
+        }
+        private string Sanitize(string input)
+        {
+            // Permite letras, números, guiones bajos, puntos y espacios (para alias)
+            return Regex.Replace(input, @"[^a-zA-Z0-9_\. ]", "");
+        }
+        private string InsertSqlServerLockHint(string sql)
+        {
+            string pattern = @"FROM\s+(\[?\w+\]?)";
+            var match = Regex.Match(sql, pattern, RegexOptions.IgnoreCase);
+
+            if (match.Success)
+            {
+                string tableName = match.Groups[1].Value;
+                string lockedTable = $"{tableName} WITH (UPDLOCK)";
+                return sql.Replace(tableName, lockedTable);
+            }
+
+            return sql;
+        }
+        public List<ValidationError> ValidarCamposDinamicos(Dictionary<string, object> fields,List<CampoParameterRegla> reglas)
+        {
+            var errores = new List<ValidationError>();
+
+            try
+            {
+                if (reglas == null || !reglas.Any())
+                    return errores;
+
+                foreach (var regla in reglas)
+                {
+                    if (!fields.ContainsKey(regla.Nombre))
+                        continue;
+
+                    var valor = fields[regla.Nombre];
+                    var valorStr = valor?.ToString() ?? string.Empty;
+
+                    if (regla.Reglas != null)
+                    {
+                        foreach (var r in regla.Reglas)
+                        {
+                            switch (r.ToLower())
+                            {
+                                case "required":
+                                    if (string.IsNullOrWhiteSpace(valorStr))
+                                    {
+                                        errores.Add(new ValidationError
+                                        {
+                                            Field = regla.Nombre,
+                                            Message = $"El campo '{regla.Nombre}' es obligatorio.",
+                                            Type = "Required",
+                                            AttemptedValue = valor
+                                        });
+                                    }
+                                    break;
+
+                                case "emailaddress":
+                                    if (!Regex.IsMatch(valorStr, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+                                    {
+                                        errores.Add(new ValidationError
+                                        {
+                                            Field = regla.Nombre,
+                                            Message = $"El campo '{regla.Nombre}' no tiene formato de correo válido.",
+                                            Type = "EmailAddress",
+                                            AttemptedValue = valor
+                                        });
+                                    }
+                                    break;
+
+                                case "regex":
+                                    if (!string.IsNullOrWhiteSpace(regla.RegexPattern) && !Regex.IsMatch(valorStr, regla.RegexPattern))
+                                    {
+                                        errores.Add(new ValidationError
+                                        {
+                                            Field = regla.Nombre,
+                                            Message = $"El campo '{regla.Nombre}' no cumple el patrón requerido.",
+                                            Type = "Regex",
+                                            AttemptedValue = valor
+                                        });
+                                    }
+                                    break;
+
+                                case "range":
+                                    if (double.TryParse(valorStr, out double num))
+                                    {
+                                        if (regla.Min.HasValue && num < regla.Min.Value)
+                                        {
+                                            errores.Add(new ValidationError
+                                            {
+                                                Field = regla.Nombre,
+                                                Message = $"El valor de '{regla.Nombre}' debe ser mayor o igual a {regla.Min}.",
+                                                Type = "Min",
+                                                AttemptedValue = valor
+                                            });
+                                        }
+                                        if (regla.Max.HasValue && num > regla.Max.Value)
+                                        {
+                                            errores.Add(new ValidationError
+                                            {
+                                                Field = regla.Nombre,
+                                                Message = $"El valor de '{regla.Nombre}' debe ser menor o igual a {regla.Max}.",
+                                                Type = "Max",
+                                                AttemptedValue = valor
+                                            });
+                                        }
+                                    }
+                                    break;
+
+                                case "date":
+                                    if (DateTime.TryParse(valorStr, out DateTime fecha))
+                                    {
+                                        if (regla.MinDate.HasValue && fecha < regla.MinDate.Value)
+                                        {
+                                            errores.Add(new ValidationError
+                                            {
+                                                Field = regla.Nombre,
+                                                Message = $"La fecha de '{regla.Nombre}' debe ser posterior a {regla.MinDate.Value.ToShortDateString()}.",
+                                                Type = "MinDate",
+                                                AttemptedValue = valor
+                                            });
+                                        }
+                                        if (regla.MaxDate.HasValue && fecha > regla.MaxDate.Value)
+                                        {
+                                            errores.Add(new ValidationError
+                                            {
+                                                Field = regla.Nombre,
+                                                Message = $"La fecha de '{regla.Nombre}' debe ser anterior a {regla.MaxDate.Value.ToShortDateString()}.",
+                                                Type = "MaxDate",
+                                                AttemptedValue = valor
+                                            });
+                                        }
+                                    }
+                                    break;
+
+                                case "allowedvalues":
+                                    if (regla.AllowedValues != null && !regla.AllowedValues.Contains(valorStr))
+                                    {
+                                        errores.Add(new ValidationError
+                                        {
+                                            Field = regla.Nombre,
+                                            Message = $"El valor '{valorStr}' no está permitido para el campo '{regla.Nombre}'.",
+                                            Type = "AllowedValues",
+                                            AttemptedValue = valor
+                                        });
+                                    }
+                                    break;
+
+                                case "custom":
+                                    if (regla.CustomValidator != null && !regla.CustomValidator.Invoke(valor))
+                                    {
+                                        errores.Add(new ValidationError
+                                        {
+                                            Field = regla.Nombre,
+                                            Message = $"El campo '{regla.Nombre}' no pasó la validación personalizada.",
+                                            Type = "Custom",
+                                            AttemptedValue = valor
+                                        });
+                                    }
+                                    break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                errores.Add(new ValidationError
+                {
+                    Field = "General",
+                    Message = $"Ocurrió un error al validar los campos: {ex.Message}",
+                    Type = "Error",
+                    AttemptedValue = null
+                });
+            }
+
+            return errores;
+        }
+        public DynamicParameters ConvertirEntidadADynamicParameters<T>(T entity)
+        {
+            var parametros = new DynamicParameters();
+
+            try
+            {
+                if (entity == null)
+                    return parametros;
+
+                var tipo = typeof(T);
+                foreach (var prop in tipo.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (prop.CanRead)
+                    {
+                        var nombre = prop.Name;
+                        var valor = prop.GetValue(entity);
+                        parametros.Add(nombre, valor);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // Manejo de excepciones en caso de error
+                throw new InvalidOperationException("Ocurrió un error al convertir la entidad a DynamicParameters.", ex);
+            }
+
+            return parametros;
+        }
+        public async Task<QueryResult<bool>> UpdateAsync<T>(QueryOptions _Option,T entity,string Usuario)
+        {
+            var result = new QueryResult<bool>();
+            IDbConnection? conn = null;
+            var stopwatch = new Stopwatch();
+            var _parametros = new DynamicParameters();
+            string sql = "";
+
+            try
+            {
+                // Validaciones básicas
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                {
+                    throw new ArgumentException("TableName es obligatorio");
+                }
+
+                if (_Option.Filters == null || !_Option.Filters.Any())
+                {
+                    throw new ArgumentException("Se requiere al menos una condición en Filters para el WHERE.");
+                }
+
+                // Validación dinámica
+                if (_Option.UseValidateCampos.HasValue && _Option.UseValidateCampos.Value)
+                {
+                    var errores = ValidarCamposDinamicos(_Option.ReglasValidacionCampo, _Option.CampoParameterRegla);
+                    if (errores.Any())
+                    {
+                        result.ErrorCode = 400;
+                        result.ErrorMessage = "Errores de validación";
+                        result.Message = "Errores de validación";
+                        result.Success = false;
+                        result.ValidationErrors = errores;
+                        return result;
+                    }
+                }
+
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+
+                // Verificación de duplicados
+                foreach (var campo in _Option.CampoParameterRegla.Where(c => c.CampoTipo.EsUnico))
+                {
+                    var valor = _Option.ReglasValidacionCampo[campo.Nombre];
+                    var existeSql = $"SELECT COUNT(*) FROM {Sanitize(_Option.TableName)} WHERE {Sanitize(campo.Nombre)} = @{campo.Nombre}_check";
+                    var checkParams = new DynamicParameters();
+                    checkParams.Add(campo.Nombre + "_check", valor);
+                    var existe = await conn.ExecuteScalarAsync<int>(existeSql, checkParams);
+                    if (existe > 0)
+                    {
+                        result.ErrorCode = 409;
+                        result.ErrorMessage = $"Ya existe un registro con el valor '{valor}' en el campo '{campo.Nombre}'";
+                        result.Message = $"Ya existe un registro con el valor '{valor}' en el campo '{campo.Nombre}'";
+                        result.Success = false;
+                        result.ValidationErrors.Add(new ValidationError
+                        {
+                            Field = campo.Nombre,
+                            Message = "Registro duplicado",
+                            Type = "Unique",
+                            AttemptedValue = valor
+                        });
+                        return result;
+                    }
+                }
+
+                // Detectar propiedad clave
+                var keyProp = typeof(T).GetProperties()
+                    .FirstOrDefault(p => p.GetCustomAttributes(typeof(KeyAttribute), true).Any());
+
+                // Excluir clave del SET si está presente
+                var props = keyProp != null
+                    ? typeof(T).GetProperties().Where(p => p.Name != keyProp.Name)
+                    : typeof(T).GetProperties();
+
+                var setClause = string.Join(",", props.Select(p => $"{Sanitize(p.Name)}=@{p.Name}"));
+                var whereClause = string.Join(" AND ", _Option.Filters.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
+
+                sql = $"UPDATE {Sanitize(_Option.TableName)} SET {setClause} WHERE {whereClause}";
+
+                // Combinar parámetros: propiedades + filtros
+                var parameters = new DynamicParameters(entity);
+                foreach (var kvp in _Option.Filters)
+                {
+                    parameters.Add(kvp.Key, kvp.Value);
+                }
+
+                stopwatch.Start();
+                var rows = await conn.ExecuteAsync(sql, parameters);
+                stopwatch.Stop();
+
+                result.Data = new[] { rows > 0 };
+                result.TotalRecords = rows;
+                result.ErrorCode = 0;
+                result.ErrorMessage = "YES";
+                result.Message = "YES";
+                result.Success = true;
+
+                // Auditoría
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "UpdateAsync", result.Message);
+                }
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Data = new[] { false };
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.ErrorMessage = $"UpdateAsync error: {ex.Message}";
+                result.Message = $"UpdateAsync error: {ex.Message}";
+                result.Success = false;
+
+                // Auditoría en caso de error
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "UpdateAsync", result.Message);
+                }
+
+                return result;
+            }
+            finally
+            {
+                conn?.Dispose();
+            }
+        }
+        public async Task<QueryResult<bool>> UpdateDynamicWithValidationAsync(QueryOptions _Option,string Usuario)
+        {
+            var result = new QueryResult<bool>();
+            IDbConnection? conn = null;
+            var stopwatch = new Stopwatch();
+            var _parametros = new DynamicParameters();
+            string sql = "";
+
+            try
+            {
+                // Validaciones básicas
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                {
+                    throw new ArgumentException("TableName es obligatorio");
+                }
+
+                if (_Option.Filters == null || !_Option.Filters.Any())
+                {
+                    throw new ArgumentException("Se requiere al menos una condición en Filters para el WHERE.");
+                }
+
+                if (_Option.ReglasValidacionCampo == null || _Option.ReglasValidacionCampo.Count == 0)
+                {
+                    throw new ArgumentException("No se proporcionaron campos para actualizar.");
+                }
+
+                if (_Option.CampoParameterRegla == null || _Option.CampoParameterRegla.Count == 0)
+                {
+                    throw new ArgumentException("No se proporcionaron reglas de validación.");
+                }
+
+                // Obtener conexión a la base de datos
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+
+                // Validación dinámica de campos
+                if (_Option.UseValidateCampos.HasValue && _Option.UseValidateCampos.Value)
+                {
+                    var errores = ValidarCamposDinamicos(_Option.ReglasValidacionCampo, _Option.CampoParameterRegla);
+                    if (errores.Any())
+                    {
+                        result.ValidationErrors = errores;
+                        result.ErrorCode = 400;
+                        result.ErrorMessage = "Errores de validación";
+                        result.Message = "Errores de validación";
+                        result.Success = false;
+                        result.Data = new[] { false };
+                        return result;
+                    }
+                }
+
+                // Validación de claves únicas
+                foreach (var campo in _Option.CampoParameterRegla.Where(c => c.CampoTipo.EsUnico))
+                {
+                    var valor = _Option.ReglasValidacionCampo[campo.Nombre];
+                    var checkParams = new DynamicParameters();
+                    checkParams.Add(campo.Nombre + "_check", valor);
+
+                    foreach (var kvp in _Option.Filters)
+                    {
+                        checkParams.Add(kvp.Key + "_exclude", kvp.Value);
+                    }
+
+                    var whereClause = $"{Sanitize(campo.Nombre)} = @{campo.Nombre}_check AND " +
+                                      string.Join(" AND ", _Option.Filters.Keys.Select(k => $"{Sanitize(k)} <> @{k}_exclude"));
+
+                    var existeSql = $"SELECT COUNT(*) FROM {Sanitize(_Option.TableName)} WHERE {whereClause}";
+                    var existe = await conn.ExecuteScalarAsync<int>(existeSql, checkParams);
+
+                    if (existe > 0)
+                    {
+                        if (result.ValidationErrors == null)
+                            result.ValidationErrors = new List<ValidationError>();
+
+                        result.ValidationErrors.Add(new ValidationError
+                        {
+                            Field = campo.Nombre,
+                            Message = $"El valor '{valor}' ya existe en el campo '{campo.Nombre}'",
+                            Type = "Unique",
+                            AttemptedValue = valor
+                        });
+                        result.Data = new[] { false };
+                        result.ErrorCode = 409;
+                        result.ErrorMessage = "Violación de clave única";
+                        result.Message = "Registro duplicado";
+                        result.Success = false;
+                        return result;
+                    }
+                }
+
+                // Construcción de cláusulas SET y WHERE
+                var setClause = string.Join(",", _Option.ReglasValidacionCampo.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
+                var whereClauseFinal = string.Join(" AND ", _Option.Filters.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
+                sql = $"UPDATE {Sanitize(_Option.TableName)} SET {setClause} WHERE {whereClauseFinal}";
+
+                // Combina parámetros: campos de validación + filtros
+                foreach (var kvp in _Option.ReglasValidacionCampo)
+                {
+                    _parametros.Add(kvp.Key, kvp.Value);
+                }
+
+                foreach (var kvp in _Option.Filters)
+                {
+                    _parametros.Add(kvp.Key, kvp.Value);
+                }
+
+                stopwatch.Start();
+                var rows = await conn.ExecuteAsync(sql, _parametros);
+                stopwatch.Stop();
+
+                result.Data = new[] { rows > 0 };
+                result.TotalRecords = rows;
+                result.ErrorCode = 0;
+                result.ErrorMessage = "YES";
+                result.Message = "YES";
+                result.Success = true;
+
+                // Auditoría
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "UpdateDynamicWithValidationAsync", result.Message);
+                }
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Data = new[] { false };
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.ErrorMessage = $"UpdateDynamicWithValidationAsync error: {ex.Message}";
+                result.Message = $"UpdateDynamicWithValidationAsync error: {ex.Message}";
+                result.Success = false;
+
+                // Auditoría en caso de error
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "UpdateDynamicWithValidationAsync", result.Message);
+                }
+
+                return result;
+            }
+            finally
+            {
+                conn?.Dispose();
+            }
+        }
+        public async Task<QueryResult<bool>> DeleteBeginTransAsync<T>(QueryOptions _Option,IDbConnection conn,IDbTransaction trans)
+        {
+            var result = new QueryResult<bool>();
+            try
+            {
+                // Validación básica
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                {
+                    throw new ArgumentException("TableName es obligatorio.");
+                }
+
+                if (_Option.Filters == null || !_Option.Filters.Any())
+                {
+                    throw new ArgumentException("Se requiere al menos una condición en Filters para el WHERE.");
+                }
+
+                // Obtener proveedor de base de datos
+                var provider = DBconexion.ProviderBsd;
+                var providerInvoke = provider.ToString().ToLower();
+                // Construir cláusula WHERE con soporte para listas
+                var whereParts = new List<string>();
+                var parameters = new DynamicParameters();
+
+                foreach (var kvp in _Option.Filters)
+                {
+                    var column = Sanitize(kvp.Key, providerInvoke);
+                    var value = kvp.Value;
+
+                    if (value is IEnumerable && !(value is string))
+                    {
+                        // Lista: usar IN
+                        var list = (IEnumerable)value;
+                        var paramNames = new List<string>();
+                        var index = 0;
+
+                        foreach (var item in list)
+                        {
+                            var paramName = $"@{kvp.Key}_in_{index}";
+                            paramNames.Add(paramName);
+                            parameters.Add(paramName.Substring(1), item); // Añadir valor al parámetro
+                            index++;
+                        }
+
+                        whereParts.Add($"{column} IN ({string.Join(",", paramNames)})");
+                    }
+                    else
+                    {
+                        // Valor único
+                        whereParts.Add($"{column} = @{kvp.Key}");
+                        parameters.Add(kvp.Key, value);
+                    }
+                }
+
+                var whereClause = string.Join(" AND ", whereParts);
+                var tableName = Sanitize(_Option.TableName, providerInvoke);
+                var sql = $"DELETE FROM {tableName} WHERE {whereClause}";
+
+                // Ejecutar la consulta
+                var rows = await conn.ExecuteAsync(sql, parameters, trans);
+
+                result.Data = new[] { rows > 0 };
+                result.TotalRecords = rows;
+                result.ErrorCode = 0;
+                result.Success = true;
+                result.Message = "YES";
+                result.ErrorMessage = "YES";
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Data = new[] { false };
+                result.Success = false;
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.Message = $"DeleteBeginTransAsync error: {ex.Message}";
+                result.ErrorMessage = $"DeleteBeginTransAsync error: {ex.Message}";
+
+                return result;
+            }
+        }
+        public async Task<QueryResult<bool>> DeleteAsync<T>(QueryOptions _Option)
+        {
+            var result = new QueryResult<bool>();
+            IDbConnection conn = null;
+
+            try
+            {
+                // Validación de la tabla
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                {
+                    throw new ArgumentException("TableName es obligatorio.");
+                }
+
+                // Validación de los filtros
+                if (_Option.Filters == null || !_Option.Filters.Any())
+                {
+                    throw new ArgumentException("Se requiere al menos una condición en Filters para el WHERE.");
+                }
+
+                // Obtener la conexión
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+
+                // Obtener proveedor de base de datos
+                var provider = DBconexion.ProviderBsd;
+                var providerInvoke = provider.ToString().ToLower();
+
+
+                // Construcción de la cláusula WHERE con soporte para listas
+                var whereParts = new List<string>();
+                var parameters = new DynamicParameters();
+
+                foreach (var kvp in _Option.Filters)
+                {
+                    var column = Sanitize(kvp.Key, providerInvoke);
+                    var value = kvp.Value;
+
+                    if (value is IEnumerable && !(value is string))
+                    {
+                        // Lista: usar IN
+                        var list = (IEnumerable)value;
+                        var paramNames = new List<string>();
+                        var index = 0;
+
+                        foreach (var item in list)
+                        {
+                            var paramName = $"@{kvp.Key}_in_{index}";
+                            paramNames.Add(paramName);
+                            parameters.Add(paramName.Substring(1), item); // Añadir cada elemento a los parámetros
+                            index++;
+                        }
+
+                        whereParts.Add($"{column} IN ({string.Join(",", paramNames)})");
+                    }
+                    else
+                    {
+                        // Valor único
+                        whereParts.Add($"{column} = @{kvp.Key}");
+                        parameters.Add(kvp.Key, value);
+                    }
+                }
+
+                var whereClause = string.Join(" AND ", whereParts);
+                var tableName = Sanitize(_Option.TableName, providerInvoke);
+                var sql = $"DELETE FROM {tableName} WHERE {whereClause}";
+
+                // Ejecutar la consulta DELETE
+                var rows = await conn.ExecuteAsync(sql, parameters);
+
+                // Preparar el resultado
+                result.Data = new[] { rows > 0 };
+                result.TotalRecords = rows;
+                result.ErrorCode = 0;
+                result.Success = true;
+                result.Message = "YES";
+                result.ErrorMessage = "YES";
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                // Manejo de errores
+                result.Data = new[] { false };
+                result.Success = false;
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.Message = $"DeleteAsync error: {ex.Message}";
+                result.ErrorMessage = $"DeleteAsync error: {ex.Message}";
+
+                return result;
+            }
+            finally
+            {
+                // Liberar la conexión
+                conn?.Dispose();
+            }
+        }
+
+
+        public QueryOptions CreateQuery()
+        {
+            return new QueryOptions();
+        }
+
+        // Reemplaza el método BuildSql para inicializar los miembros requeridos de RetBuild
+        //private RetBuild BuildSql(QueryOptions _Option, string ProviderBD)
+        //{
+        //    // Implementa la lógica para construir el SQL según las opciones y el proveedor de BD
+        //    // Para evitar el error CS9035, inicializa los miembros requeridos 'Sql' y 'ErrorCodes'
+        //    return new RetBuild
+        //    {
+        //        Sql = string.Empty, // O la cadena SQL generada según tu lógica
+        //        ErrorCodes = "YES"  // O el código de error generado según tu lógica
+        //    };
+        //}
+
+        public RetBuild BuildSql(QueryOptions _Option, string ProviderBD)
+        {
+            var retBuild = new  RetBuild { Sql = string.Empty, ErrorCodes = string.Empty }; 
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                {
+                    retBuild.ErrorCodes = "Missing table name";
+                    return retBuild;
+                }
+
+                var columnList = _Option.Columns != null && _Option.Columns.Any()
+                    ? string.Join(", ", _Option.Columns.Select(c => Sanitize(c)))
+                    : "*";
+
+                var sql = $"SELECT {columnList} FROM {Sanitize(_Option.TableName)}";
+
+                if (_Option.Joins != null && _Option.Joins.Any())
+                {
+                    sql += " " + string.Join(" ", _Option.Joins);
+                }
+
+                if (!string.IsNullOrWhiteSpace(_Option.SubQuery))
+                {
+                    sql += $" {_Option.SubQuery}";
+                }
+
+                // Construcción de condiciones
+                var conditions = new List<string>();
+
+                // Filtros simples (con soporte LIKE universal)
+                if (_Option.Filters != null && _Option.Filters.Count > 0)
+                {
+                    var finalParams = new Dictionary<string, object>();
+                    var filterConditions = new List<string>();
+
+                    foreach (var kvp in _Option.Filters)
+                    {
+                        var column = Sanitize(kvp.Key);
+                        string condition;
+                        var valueParam = kvp.Value;
+
+                        if (_Option.UseLikeOperator)
+                        {
+                            valueParam = "%" + valueParam.ToString() + "%";
+                            condition = $"{column} LIKE @{kvp.Key}";
+                        }
+                        else
+                        {
+                            condition = $"{column} = @{kvp.Key}";
+                        }
+
+                        filterConditions.Add(condition);
+                        finalParams[kvp.Key] = valueParam;
+                    }
+
+                    var sep = _Option.UseOrOperator ? " OR " : " AND ";
+                    var groupedFilters = filterConditions.Count > 1
+                        ? $"({string.Join(sep, filterConditions)})"
+                        : filterConditions[0];
+
+                    conditions.Add(groupedFilters);
+
+                    _Option.Filters = finalParams;
+                }
+
+                // Filtros IN
+                if (_Option.MultiValueFilters != null)
+                {
+                    foreach (var kvp in _Option.MultiValueFilters)
+                    {
+                        var column = Sanitize(kvp.Key);
+                        var paramNames = kvp.Value.Select((v, i) => $"@{kvp.Key}_in{i}").ToList();
+                        conditions.Add($"{column} IN ({string.Join(", ", paramNames)})");
+                    }
+                }
+
+                // Filtros avanzados
+                if (_Option.AdvancedFilters != null)
+                {
+                    foreach (var af in _Option.AdvancedFilters)
+                    {
+                        var column = Sanitize(af.Column);
+                        var op = af.Operators.ToUpper();
+                        var condition = op == "IS NULL" || op == "IS NOT NULL"
+                            ? $"{column} {op}"
+                            : $"{column} {op} @{af.Column}";
+                        conditions.Add(condition);
+                    }
+                }
+
+                // Filtros agrupados
+                if (_Option.FilterGroups != null)
+                {
+                    foreach (var group in _Option.FilterGroups)
+                    {
+                        var groupConds = new List<string>();
+                        foreach (var item in group.Conditions)
+                        {
+                            if (item is AdvancedFilterCondition af)
+                            {
+                                var column = Sanitize(af.Column);
+                                var op = af.Operators.ToUpper();
+                                var condition = op == "IS NULL" || op == "IS NOT NULL"
+                                    ? $"{column} {op}"
+                                    : $"{column} {op} @{af.Column}";
+                                groupConds.Add(condition);
+                            }
+                        }
+
+                        var sep = group.UseOrOperator ? " OR " : " AND ";
+                        conditions.Add($"({string.Join(sep, groupConds)})");
+                    }
+                }
+
+                // WHERE final
+                if (conditions.Any())
+                {
+                    var sep = _Option.UseOrOperator ? " OR " : " AND ";
+                    sql += " WHERE " + string.Join(sep, conditions);
+                }
+
+                // Subconsultas
+                if (_Option.RawConditions != null && _Option.RawConditions.Count > 0)
+                {
+                    sql += " " + string.Join(" ", _Option.RawConditions);
+                }
+
+                // GROUP BY
+                if (_Option.GroupBy != null && _Option.GroupBy.Any())
+                {
+                    sql += " GROUP BY " + string.Join(", ", _Option.GroupBy.Select(g => Sanitize(g)));
+                }
+
+                // HAVING
+                if (_Option.HavingConditions != null && _Option.HavingConditions.Any())
+                {
+                    sql += " HAVING " + string.Join(" AND ", _Option.HavingConditions);
+                }
+
+                // ORDER BY
+                if (_Option.OrderByFields != null && _Option.OrderByFields.Any())
+                {
+                    var orderClause = string.Join(", ", _Option.OrderByFields.Select(f =>
+                      $"{Sanitize(f.Column)} {(f.Direction?.ToUpper() == "DESC" ? "DESC" : "ASC")}"
+                    ));
+
+                    sql += $" ORDER BY {orderClause}";
+                }
+
+                // LIMIT / OFFSET
+                if (_Option.Limit.HasValue)
+                {
+                    switch (ProviderBD.ToLower())
+                    {
+                        case "sqlserver":
+                            sql = sql.Replace($"SELECT {columnList}", $"SELECT TOP {_Option.Limit.Value} {columnList}");
+                            break;
+                        case "mysql":
+                        case "postgresql":
+                            sql += $" LIMIT {_Option.Limit.Value}";
+                            if (_Option.Offset.HasValue)
+                            {
+                                sql += $" OFFSET {_Option.Offset.Value}";
+                            }
+                            break;
+                    }
+                }
+
+                retBuild.ErrorCodes = "YES";
+                retBuild.Sql = sql;
+                return retBuild;
+            }
+            catch (Exception ex)
+            {
+                retBuild.ErrorCodes = ex.Message;
+                retBuild.Sql = "";
+                return retBuild;
+            }
+        }
+
+        private string ConstruirSqlConParametros(string sql, DynamicParameters dynamicParams)
+        {
+            // Implementa la lógica para construir SQL con los parámetros
+            return sql; // Este es un ejemplo, ajusta según tu lógica
+        }
+
+        private void RegistrarAuditoria<T>(string sql, DynamicParameters dynamicParams, string tableName, string userName, QueryResult<T> result, bool isSuccess, long elapsedTime, string methodName, string errorMessage)
+        {
+            // Implementa la lógica para registrar auditoría
+        }
+    }
+    public class OperacionTransaccionFront
+    {
+        public TipoOperacion Tipo { get; set; }
+        public List<CamposParamterFront> ValoresFront { get; set; } = new List<CamposParamterFront>();
+        public object Entidad { get; set; } = new object();
+        public string NombreEntidad { get; set; } = string.Empty;
+        public string Sql { get; set; } = string.Empty;
+        public Dictionary<string, object> Filtros { get; set; } = new Dictionary<string, object>();
+        public object Resultado { get; set; } = new object();
+        public string Descripcion { get; set; } = string.Empty;
+        public string ProveedorBD { get; set; } = string.Empty;
+    }
+   
+    public enum TipoOperacion
+    {
+        SelectQuery,
+        InsertCommand,
+        UpdateCommand
+    }
+
+    public class QueryResult<T>
+    {
+        public IEnumerable<T> Data { get; set; } = Enumerable.Empty<T>();
+        public int ErrorCode { get; set; }
+        public string ErrorMessage { get; set; } = string.Empty;
+        public int? TotalRecords { get; set; }
+        public SqlAuditLog AuditLog { get; set; } = new SqlAuditLog();
+        public string SqlGeneral { get; set; } = string.Empty;
+        public string Message { get; set; } = string.Empty;
+        public bool Success { get; set; }
+        public List<ValidationError> ValidationErrors { get; set; } = new List<ValidationError>();
+    }
+
+    public class AdvancedFilterCondition
+    {
+        public required string Column { get; set; }
+        public required string Operators { get; set; } // Example: ">", "<", "<>", "IS NULL"
+        public required object Value { get; set; }
+    }
+
+    public class OrderByField
+    {
+        public required string Column { get; set; }
+        public string Direction { get; set; } = "ASC"; // "ASC" or "DESC"
+    }
+
+    public class FilterGroup
+    {
+        public List<object>? Conditions { get; set; } // Can contain FilterGroup or AdvancedFilterCondition
+        public bool UseOrOperator { get; set; } = false;
+    }
+
+    public class SqlAuditLog
+    {
+        internal readonly long DurationMs;
+
+        public string Sql { get; set; } = string.Empty;
+        public Dictionary<string, object>? Parameters { get; set; }
+        public DateTime ExecutedAt { get; set; }
+        public string UserId { get; set; } = string.Empty;
+        public string TableName { get; set; } = string.Empty;
+        public long DuracionMs { get; set; }
+        public string Metodo { get; set; } = string.Empty;
+        public string Errors { get; set; } = string.Empty;
+        public string Method { get; internal set; } = string.Empty;
+    }
+
+    public class AuditLog
+    {
+        public static void Save(SqlAuditLog log)
+        {
+            // Implementation: save to table, file, etc.
+        }
+    }
+
+    public class RetBuild
+    {
+        public required string Sql { get; set; }
+        public required string ErrorCodes { get; set; }
+    }
+
+    public class QueryOptions
+    {
+        internal readonly string? defaultAlias;
+
+        public string TableName { get; set; } = string.Empty;
+        public Dictionary<string, object> Filters { get; set; } = new Dictionary<string, object>();
+        public int? Limit { get; set; }
+        public int? Offset { get; set; }
+        public List<string> Columns { get; set; } = new List<string>();
+        public List<string> Joins { get; set; } = new List<string>();
+        public string SubQuery { get; set; } = string.Empty;
+        public List<string> GroupBy { get; set; } = new List<string>();
+        public List<string> HavingConditions { get; set; } = new List<string>();
+        public bool UseOrOperator { get; set; } = false;
+        public bool UseLikeOperator { get; set; } = false;
+        public List<AdvancedFilterCondition> AdvancedFilters { get; set; } = new List<AdvancedFilterCondition>();
+        public List<FilterGroup> FilterGroups { get; set; } = new List<FilterGroup>();
+        public Dictionary<string, List<object>> MultiValueFilters { get; set; } = new Dictionary<string, List<object>>();
+        public List<string> RawConditions { get; set; } = new List<string>();
+        public bool EnableAudit { get; set; } = false;
+        public List<OrderByField> OrderByFields { get; set; } = new List<OrderByField>();
+        public List<CampoParameterRegla> CampoParameterRegla { get; set; } = new List<CampoParameterRegla>();
+        public Dictionary<string, object> ReglasValidacionCampo { get; set; } = new Dictionary<string, object>();
+        public bool? UseValidateCampos { get; set; }
+        public string DefaultAlias { get; set; } = string.Empty;
+    }
+
+    public class CampoParameterRegla
+    {
+        public required string Nombre { get; set; }
+        public List<string> Reglas { get; set; } = new List<string>();
+        public required CampoTipo CampoTipo { get; set; }
+        public string RegexPattern { get; set; } = string.Empty;
+        public List<string> AllowedValues { get; set; } = new List<string>();
+        public Func<object, bool> CustomValidator { get; set; } = _ => true;
+        public double? Min { get; set; }
+        public double? Max { get; set; }
+        public DateTime? MinDate { get; set; }
+        public DateTime? MaxDate { get; set; }
+    }
+
+    public class CampoTipo
+    {
+        public required string Tipo { get; set; }
+        public bool EsUnico { get; set; }
+    }
+    public class CamposParamterFront
+    {
+        public required string Nombrecampo { get; set; }
+        public required string Valorcampo { get; set; }
+    }
+
+}
+
