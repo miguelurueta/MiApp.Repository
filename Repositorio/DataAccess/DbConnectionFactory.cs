@@ -100,12 +100,13 @@ namespace MiApp.Repository.Repositorio.DataAccess
             conn.Open();
             return conn;
         }
-
-        // Cambia la firma del método para que el parámetro acepte nulos (string?)
-        // Esto corrige ambos errores CS8767 y CS8625.
         public async Task<IDbConnection> GetOpenConnectionAsync(string? dbAlias = null)
         {
-            var aliasFinal = string.IsNullOrWhiteSpace(dbAlias) ? defaultAlias : dbAlias.ToLower();
+            // 🔥 Corrección crítica: normalizar alias
+            var aliasFinal = string.IsNullOrWhiteSpace(dbAlias)
+                ? defaultAlias
+                : dbAlias.Trim().ToLower();
+
             var conn = CreateConnection(aliasFinal);
 
             try
@@ -124,13 +125,19 @@ namespace MiApp.Repository.Repositorio.DataAccess
                     default:
                         throw new NotSupportedException($"Motor no soportado: {dbEngine}");
                 }
+               
                 return conn;
             }
             catch (Exception ex)
             {
-                throw new ApplicationException($"Error al abrir conexión asíncrona ({aliasFinal}) para motor '{dbEngine}': {ex.Message}", ex);
+                throw new ApplicationException(
+                    $"Error al abrir conexión asíncrona ({aliasFinal}) para motor '{dbEngine}': {ex.Message}",
+                    ex
+                );
             }
         }
+
+       
 
         // Método para crear la conexión según el alias proporcionado
         private IDbConnection CreateConnection(string aliasFinal)
@@ -161,6 +168,8 @@ namespace MiApp.Repository.Repositorio.DataAccess
                 default:
                     throw new NotSupportedException($"Motor de base de datos no soportado: {dbEngine}");
             }
+           
+
         }
 
         // Método para obtener el nombre del proveedor activo

@@ -3,7 +3,7 @@ using MiApp.Repository.ErrorController;
 using MiApp.Repository.Repositorio.DataAccess;
 using MiApp.Repository.DataAccess;
 
-namespace DocuArchiCore.Repositorio.Account
+namespace MiApp.Repositorio.Account
 {
     public interface IGestorModuloR
     {

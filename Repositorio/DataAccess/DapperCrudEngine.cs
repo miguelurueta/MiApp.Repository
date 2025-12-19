@@ -1,4 +1,5 @@
 ﻿using Dapper;
+using MiApp.Models.Models.Workflow.Usuario;
 using MiApp.Repository.ErrorController;
 using MiApp.Repository.Repositorio.DataAccess;
 using System.Collections;
@@ -22,7 +23,7 @@ namespace MiApp.Repository.DataAccess
         Task<QueryResult<bool>> DeleteBeginTransAsync<T>(QueryOptions _Option, IDbConnection conn, IDbTransaction trans);
         Task<QueryResult<bool>> DeleteAsync<T>(QueryOptions _Option);
         QueryOptions CreateQuery();
-
+       
     }
     public class DapperCrudEngine : IDapperCrudEngine
     {
@@ -53,7 +54,10 @@ namespace MiApp.Repository.DataAccess
 
             try
             {
-                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+               
+
+
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
                 RetBuild = BuildSql(_Option, ProviderBD);
 
                 if (RetBuild.ErrorCodes != "YES")
@@ -356,7 +360,7 @@ namespace MiApp.Repository.DataAccess
                     }
                 }
 
-                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
                 var provider = DBconexion.ProviderBsd;
 
                 // Detectar propiedad marcada con <Key>
@@ -511,7 +515,7 @@ namespace MiApp.Repository.DataAccess
                 }
 
                 // Abrir conexión
-                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
                 var provider = DBconexion.ProviderBsd;
 
                 var columnas = string.Join(",", _Option.CampoParameterRegla.Select(c => Sanitize(c.Nombre)));
@@ -871,7 +875,7 @@ namespace MiApp.Repository.DataAccess
                     }
                 }
 
-                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
 
                 // Verificación de duplicados
                 foreach (var campo in _Option.CampoParameterRegla.Where(c => c.CampoTipo.EsUnico))
@@ -992,7 +996,7 @@ namespace MiApp.Repository.DataAccess
                 }
 
                 // Obtener conexión a la base de datos
-                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
 
                 // Validación dinámica de campos
                 if (_Option.UseValidateCampos.HasValue && _Option.UseValidateCampos.Value)
@@ -1191,7 +1195,6 @@ namespace MiApp.Repository.DataAccess
         {
             var result = new QueryResult<bool>();
             IDbConnection conn = null;
-
             try
             {
                 // Validación de la tabla
@@ -1207,7 +1210,7 @@ namespace MiApp.Repository.DataAccess
                 }
 
                 // Obtener la conexión
-                conn = await DBconexion.GetOpenConnectionAsync(_Option.defaultAlias);
+                conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
 
                 // Obtener proveedor de base de datos
                 var provider = DBconexion.ProviderBsd;
@@ -1577,7 +1580,7 @@ namespace MiApp.Repository.DataAccess
 
     public class QueryOptions
     {
-        internal readonly string? defaultAlias;
+        //internal readonly string? DefaultAlias;
 
         public string TableName { get; set; } = string.Empty;
         public Dictionary<string, object> Filters { get; set; } = new Dictionary<string, object>();

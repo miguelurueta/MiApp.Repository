@@ -1,15 +1,7 @@
 ﻿using MiApp.Models.Account;
-using  MiApp.Repository.Repositorio.Account;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
-using System.Threading.Tasks;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
 using MiApp.Repository.Repositorio.DataAccess;
-
-
 namespace MiApp.Repository.Repositorio.Account
 {
     public interface IEmpresaGestionDocumentalR
@@ -22,7 +14,7 @@ namespace MiApp.Repository.Repositorio.Account
     {
         private readonly DataAccess.IEntidadBuilder _EntidadBuilder;
         private readonly IDapperCrudEngine _DaperCrudEngine;
-
+        
         public EmpresaGestionDocumentalR(IDapperCrudEngine DaperCrudEngine, IEntidadBuilder EntidadBuilder)
         {
             _DaperCrudEngine = DaperCrudEngine;
@@ -38,6 +30,7 @@ namespace MiApp.Repository.Repositorio.Account
             var resultado = new QueryResult<EmpresaGestionDocumental>();
             try
             {
+                
                 var queryOptionEmp = new QueryOptions
                 {
                     TableName = "empresa_gestion_documental",
