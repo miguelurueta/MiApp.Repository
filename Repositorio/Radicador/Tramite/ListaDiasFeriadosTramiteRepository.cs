@@ -30,6 +30,25 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         /// <returns>AppResponses con las fechas de feriados en formato yyyy-MM-dd.</returns>
         public async Task<AppResponses<List<string>>> SolicitaListaDiasFeriados(string defaultDbAlias)
         {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                return new AppResponses<List<string>>
+                {
+                    success = false,
+                    message = "DefaultDbAlias requerido",
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Field = "defaultDbAlias",
+                            Message = "DefaultDbAlias requerido",
+                            Type = "Validation"
+                        }
+                    ],
+                    data = []
+                };
+            }
+
             try
             {
                 var queryOptions = new QueryOptions
