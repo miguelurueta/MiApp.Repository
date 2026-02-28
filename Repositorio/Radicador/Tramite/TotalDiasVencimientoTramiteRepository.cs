@@ -34,6 +34,25 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         /// <returns>AppResponses con el numero de dias vencidos.</returns>
         public async Task<AppResponses<int>> SolicitaTotalDiasVencimientoTramite(int idPlantilla, int idTipoTramite, string defaultDbAlias)
         {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                return new AppResponses<int>
+                {
+                    success = false,
+                    message = "DefaultDbAlias requerido",
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Field = "defaultDbAlias",
+                            Message = "DefaultDbAlias requerido",
+                            Type = "Validation"
+                        }
+                    ],
+                    data = 0
+                };
+            }
+
             try
             {
                 var queryOptions = new QueryOptions
