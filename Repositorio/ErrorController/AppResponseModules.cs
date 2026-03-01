@@ -1,4 +1,5 @@
-﻿using MiApp.Repository.DataAccess;
+﻿using MiApp.Models.Account;
+using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.ErrorController
 {
@@ -13,7 +14,7 @@ namespace MiApp.Repository.ErrorController
         public T? Data { get; set; }
         public bool Success { get; set; }
         public string Message { get; set; } = string.Empty; // Solución CS8618
-        public List<string> Errors { get; set; } = new List<string>(); // Solución CS8618
+        public List<object> Errors { get; set; } = new List<object>(); // Solución CS8618
         public AppMeta Meta { get; set; } = new AppMeta(); // Solución CS8618
         public AppMetaTable MetaTable { get; set; } = new AppMetaTable(); // Solución CS8618
         public string ErrorMessage { get; set; } = string.Empty; // Solución CS8618
@@ -170,6 +171,11 @@ namespace MiApp.Repository.ErrorController
                 ValidationErrors = validationErrors,
                 Debug = debugInfo
             };
+        }
+
+        internal static AppMeta Build(QueryResult<EmpresaGestionDocumental> resultado, Func<int> count1, Func<int> count2, string v1, string v2)
+        {
+            throw new NotImplementedException();
         }
     }
 }

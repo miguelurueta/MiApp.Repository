@@ -1,4 +1,6 @@
 ﻿
+using MiApp.DTOs.DTOs.Errors;
+using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Radicacion.PlantillaRadicado;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
@@ -11,6 +13,9 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
             int IdPlantila,
             string defaultDbAlias
         );
+        Task<AppResponses<SystemPlantillaRadicado>> SolicitaEstructuraPlantillaRadicacionDefault(
+            string defaultDbAlias
+        );
     }
 
     public class SystemPlantillaRadicadoR : ISystemPlantillaRadicadoR
@@ -21,7 +26,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         {
             _DaperCrudEngine = daperCrudEngine;
         }
-
+        
         /// <summary>
         /// Solicita la estructura de una plantilla de radicación
         /// Ing. Miguel Angel Urueta Miranda
@@ -107,6 +112,90 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                         "SystemPlantillaRadicadoR.SolicitaEstructuraPlantillaRadicacion",
                         ""
                     )
+                };
+            }
+        }
+        /// <summary>
+        /// Retrieves the default template structure for document filing from the specified database.
+        /// </summary>
+        /// <remarks>If the default template is not found or an error occurs during retrieval, the
+        /// response will indicate failure and include error details. The method does not throw exceptions for missing
+        /// templates; instead, errors are returned in the response object.</remarks>
+        /// <param name="defaultDbAlias">The alias of the database from which to retrieve the default document filing template. Cannot be null or
+        /// empty.</param>
+        /// <returns>A task that represents the asynchronous operation. The task result contains an
+        /// AppResponses<SystemPlantillaRadicado> object with the default template if found; otherwise, an error
+        /// response indicating that the default template could not be found.</returns>
+        public async Task<AppResponses<SystemPlantillaRadicado>> SolicitaEstructuraPlantillaRadicacionDefault(
+            string defaultDbAlias
+        )
+        {
+            var Resultado = new QueryResult<SystemPlantillaRadicado>();
+
+            try
+            {
+                var queryOptions = new QueryOptions
+                {
+                    TableName = "system_plantilla_radicado",
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "util_default_radicado", 1 }
+                    },
+                    OrderByFields = new List<OrderByField>
+                    {
+                        new OrderByField
+                        {
+                            Column = "id_Plantilla",
+                            Direction = "DESC"
+                        }
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+                var resultadoD = await _DaperCrudEngine.GetAllAsync<SystemPlantillaRadicado>(queryOptions);
+                if (resultadoD.Success && resultadoD.Data != null && resultadoD.Data.Any())
+                {
+                    return new AppResponses<SystemPlantillaRadicado>
+                    {
+                        success = true,
+                        message = "YES",
+                        data = resultadoD.Data.FirstOrDefault(),
+                        errors = [] 
+                    };
+                }
+
+                return new AppResponses<SystemPlantillaRadicado>
+                {
+                    success = false,
+                    message = "No se pudo encontrar la plantilla de radicación por defecto. Por favor, contacte a su administrador." + resultadoD.Message,
+                    errors = new[]
+                    {
+                        new AppError
+                        {
+                            Field = "PLANTILLA_RADICACION_DEFAULT_NOT_FOUND",
+                            Message = "No se pudo encontrar la plantilla de radicación por defecto. Por favor, contacte a su administrador." + resultadoD.Message,
+                            Type = "NotFound"
+                        }
+                    } ,
+                    data = null,
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponses<SystemPlantillaRadicado>
+                {
+                    success = false,
+                    message = ex.Message,
+                    data = null,
+                    errors = new[]
+                    {
+                        new AppError
+                        {
+                            Field = "PLANTILLA_RADICACION_DEFAULT_NOT_FOUND",
+                            Message = "No se pudo encontrar la plantilla de radicación por defecto. Por favor, contacte a su administrador." + ex.Message,
+                            Type = "NotFound"
+                        }
+                    }
                 };
             }
         }

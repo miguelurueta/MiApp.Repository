@@ -18,12 +18,8 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
     CamposPlantillaDTO[] stru,
     string nombreCampo);
 
-        Task<AppResponse<List<class_config_gneral_service_row_option_tom_select>>>
-            SolicitaDatosAutoCompleteTerceroPlantilla(
-                string defaultDbAlias,
-                ParameterTomSelelect ParameterTomSelelect,
-                string ValueAuto
-            );
+        Task<AppResponse<List<rowTomSelect>>>
+        SolicitaDatosAutoCompleteTerceroPlantilla(Class_config_general_service configService, string valueAuto, string defaultDbAlias);
 
         Task<AppResponse<Plantillavalidacion>>
             SolicitaEstructuraPlantillaValidacion(int idPlantilla, string defaultAlias);
@@ -170,76 +166,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             }
         }
 
-        //public async Task<AppResponse<CamposPlantillaDTO>> AsignaTipoValidacionCampos(
-        //    Campos_Plantilla[] stru,
-        //    string Nombrecampo)
-        //{
-        //    return await Task.Run(() =>
-        //    {
-        //        var resultado = new QueryResult<CamposPlantillaDTO>();
-
-        //        try
-        //        {
-        //            if (stru == null || stru.Length == 0)
-        //            {
-        //                return new AppResponse<CamposPlantillaDTO>
-        //                {
-        //                    Success = false,
-        //                    Message = "Sin datos de estructura",
-        //                    Data = null,
-        //                    Meta = AppMetaBuilder.Build(resultado, 0, 0,
-        //                        "TipoValidacionR.AsignaTipoValidacionCampos", "")
-        //                };
-        //            }
-
-        //            foreach (var item in stru)
-        //            {
-        //                if (string.Equals(item.Campo_Plantilla, Nombrecampo, StringComparison.OrdinalIgnoreCase))
-        //                {
-        //                    var dto = new TipoValidacionCampoResult
-        //                    {
-        //                        TipoScript = item.TIPO_SCRIPT,
-        //                        IdSCript = item.ID_SCRIPT
-        //                    };
-
-        //                    resultado.Data = new List<CamposPlantillaDTO> { dto };
-
-        //                    return new AppResponse<CamposPlantillaDTO>
-        //                    {
-        //                        Success = true,
-        //                        Message = "OK",
-        //                        Data = dto,
-        //                        Meta = AppMetaBuilder.Build(resultado, 1, 1,
-        //                            "TipoValidacionR.AsignaTipoValidacionCampos", "")
-        //                    };
-        //                }
-        //            }
-
-        //            return new AppResponse<CamposPlantillaDTO>
-        //            {
-        //                Success = false,
-        //                Message = "Campo no encontrado",
-        //                Data = null,
-        //                Meta = AppMetaBuilder.Build(resultado, 0, 0,
-        //                    "TipoValidacionR.AsignaTipoValidacionCampos", "")
-        //            };
-        //        }
-        //        catch (Exception ex)
-        //        {
-        //            return new AppResponse<CamposPlantillaDTO>
-        //            {
-        //                Success = false,
-        //                Message = "Error obteniendo tipo de validación",
-        //                ErrorMessage = ex.Message,
-        //                Data = null,
-        //                Meta = AppMetaBuilder.Build(resultado, 0, 0,
-        //                    "TipoValidacionR.AsignaTipoValidacionCampos", "")
-        //            };
-        //        }
-        //    });
-        //}
-
-
+        
         // =========================================================
         // 3. Solicita nombre plantilla validación
         // =========================================================
@@ -305,44 +232,56 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
         // =========================================================
         // 4. Autocomplete terceros (TomSelect MultiColumn)
         // =========================================================
-        public async Task<AppResponse<List<class_config_gneral_service_row_option_tom_select>>>
-            SolicitaDatosAutoCompleteTerceroPlantilla(
-                string defaultDbAlias,
-                ParameterTomSelelect ParameterTomSelelect,
-                string ValueAuto)
+        public async Task<AppResponse<List<rowTomSelect>>>
+           SolicitaDatosAutoCompleteTerceroPlantilla(Class_config_general_service configService,
+            string valueAuto,
+            string defaultDbAlias)
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(ValueAuto))
+                
+                var parameterTomSelelect = configService.TomPParameterTomSelelect;
+                if (parameterTomSelelect == null)
                 {
-                    return new AppResponse<List<class_config_gneral_service_row_option_tom_select>>
+                    return new AppResponse<List<rowTomSelect>>
                     {
-                        Success = true,
-                        Message = "NO_VALUE",
-                        Data = new List<class_config_gneral_service_row_option_tom_select>
-                        {
-                            new class_config_gneral_service_row_option_tom_select
-                            {
-                                id_value = -1,
-                                tex_value = "No resultados"
-                            }
-                        }
+                        Success = false,
+                        Message = "El parámetro TomPParameterTomSelelect no está inicializado",
+                        Data = null
                     };
                 }
 
-                var columnas = ParameterTomSelelect.CamposTomList
+                if (string.IsNullOrWhiteSpace(valueAuto))
+                {
+                    configService.Item_Tom_row = new List<rowTomSelect>
+                {
+                new rowTomSelect
+                {
+                    idValue = -1,
+                    texValue = "No resultados"
+                }
+                };
+
+                    return new AppResponse<List<rowTomSelect>>
+                    {
+                        Success = true,
+                        Message = "NO_VALUE",
+                        Data = null
+                    };
+                }
+                var columnas = parameterTomSelelect.CamposTomList
                     .Select(c => c.NombreCampoTomList)
                     .ToList();
 
-                if (!columnas.Contains(ParameterTomSelelect.NameCampoPrimary))
-                    columnas.Insert(0, ParameterTomSelelect.NameCampoPrimary);
+                if (!columnas.Contains(parameterTomSelelect.NameCampoPrimary))
+                    columnas.Insert(0, parameterTomSelelect.NameCampoPrimary);
 
-                var filtros = ParameterTomSelelect.CamposTomSelect
-                    .ToDictionary(x => x.NombreCampoTomSlect, x => (object)ValueAuto);
+                var filtros = parameterTomSelelect.CamposTomSelect
+                    .ToDictionary(x => x.NombreCampoTomSlect, x => (object)valueAuto);
 
                 var options = new QueryOptions
                 {
-                    TableName = ParameterTomSelelect.NombrePlantillaValidacion,
+                    TableName = parameterTomSelelect.NombrePlantillaValidacion,
                     Columns = columnas,
                     Filters = filtros,
                     UseLikeOperator = true,
@@ -355,30 +294,28 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
 
                 if (!resultado.Success || resultado.Data == null)
                 {
-                    return new AppResponse<List<class_config_gneral_service_row_option_tom_select>>
+                    return new AppResponse<List<rowTomSelect>>
                     {
                         Success = false,
                         Message = "ERROR_QUERY",
                         ErrorMessage = resultado.ErrorMessage,
-                        Data = new List<class_config_gneral_service_row_option_tom_select>()
+                        Data = null
                     };
                 }
 
-                var lista = new List<class_config_gneral_service_row_option_tom_select>();
+                var lista = new List<rowTomSelect>();
                 const string sep = " | ";
 
                 foreach (IDictionary<string, object> row in resultado.Data)
                 {
-                    int idVal_ = row.ContainsKey(ParameterTomSelelect.NameCampoPrimary)
-                                 && row[ParameterTomSelelect.NameCampoPrimary] != null
-                                 && int.TryParse(row[ParameterTomSelelect.NameCampoPrimary].ToString(), out var parsed)
+                    int idVal_ = row.ContainsKey(parameterTomSelelect.NameCampoPrimary)
+                                 && row[parameterTomSelelect.NameCampoPrimary] != null
+                                 && int.TryParse(row[parameterTomSelelect.NameCampoPrimary].ToString(), out var parsed)
                                  ? parsed
                                  : 0;
 
-
                     var textParts = new List<string>();
-
-                    foreach (var campo in ParameterTomSelelect.CamposTomList)
+                    foreach (var campo in parameterTomSelelect.CamposTomList)
                     {
                         if (row.ContainsKey(campo.NombreCampoTomList) && row[campo.NombreCampoTomList] != null)
                         {
@@ -390,14 +327,14 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                         }
                     }
 
-                    lista.Add(new class_config_gneral_service_row_option_tom_select
+                    lista.Add(new rowTomSelect
                     {
-                        id_value = idVal_,
-                        tex_value = string.Join(sep, textParts)
+                        idValue = idVal_,
+                        texValue = string.Join(sep, textParts)
                     });
                 }
-
-                return new AppResponse<List<class_config_gneral_service_row_option_tom_select>>
+                configService.Item_Tom_row = lista;
+                return new AppResponse<List<rowTomSelect>>
                 {
                     Success = true,
                     Message = "YES",
@@ -408,16 +345,15 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             }
             catch (Exception ex)
             {
-                return new AppResponse<List<class_config_gneral_service_row_option_tom_select>>
+                return new AppResponse<List<rowTomSelect>>
                 {
                     Success = false,
                     Message = "Error obteniendo datos de autocompletado",
                     ErrorMessage = ex.Message,
-                    Data = new List<class_config_gneral_service_row_option_tom_select>()
+                    Data = null
                 };
             }
         }
-
         // =========================================================
         // 5. Fuente → Destino plantilla validación
         // =========================================================

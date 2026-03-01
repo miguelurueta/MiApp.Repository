@@ -5,10 +5,12 @@ using System.Data.SqlClient;
 using System.Linq;
 using System.Threading.Tasks;
 using Dapper;
-using Microsoft.Extensions.Configuration;
+
 using MySql.Data.MySqlClient;
 using Npgsql;
 using Microsoft.Data.SqlClient;
+using System.Configuration;
+using Microsoft.Extensions.Configuration;
 namespace MiApp.Repository.Repositorio.DataAccess
 {
     public interface IDbConnectionFactory
@@ -23,6 +25,7 @@ namespace MiApp.Repository.Repositorio.DataAccess
     /// Fábrica de conexiones multiplex con detección dinámica de alias desde el archivo de configuración.
     /// Soporta MySQL, PostgreSQL y SQL Server con conexión síncrona y asíncrona.
     /// </summary>
+    /// 
     public class DbConnectionFactoryImpl : IDbConnectionFactory
     {
         private readonly string dbEngine;
@@ -30,158 +33,80 @@ namespace MiApp.Repository.Repositorio.DataAccess
         private readonly Dictionary<string, string> connectionMap;
         private readonly IConfiguration _configuration;
 
-        // Constructor donde inyectamos IConfiguration
         public DbConnectionFactoryImpl(IConfiguration configuration, string defaultDbAlias = "DA")
         {
             _configuration = configuration;
-#pragma warning disable CS8601 // Posible asignación de referencia nula
-            dbEngine = _configuration["DbEngine"]; // Se obtiene el motor de base de datos desde la configuración
-#pragma warning restore CS8601 // Posible asignación de referencia nula
+            dbEngine = _configuration["DbEngine"]
+                ?? throw new Exception("No se ha configurado DbEngine en appsettings.");
             defaultAlias = defaultDbAlias;
-            connectionMap = LoadConnectionMap(); // Carga los alias de las conexiones desde la configuración
-
-            // Reemplaza esta línea:
-            // using System.Data.SqlClient;
-
-            // Por esta línea:
-            
-            if (string.IsNullOrEmpty(dbEngine))
-            {
-                throw new Exception("No se ha configurado el valor de 'DbEngine' en AppSettings.");
-            }
+            connectionMap = LoadConnectionMap();
         }
 
-        // Carga los alias de las cadenas de conexión desde la configuración
         private Dictionary<string, string> LoadConnectionMap()
         {
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var connectionStrings = _configuration.GetSection("ConnectionStrings").GetChildren();
 
-            foreach (var cs in connectionStrings)
+            foreach (var cs in _configuration.GetSection("ConnectionStrings").GetChildren())
             {
-                if (cs == null || string.IsNullOrEmpty(cs.Key)) continue;
-
                 var name = cs.Key.ToLower();
-                if (name.Contains("mysqlconnection_") && dbEngine.ToLower() == "mysql")
-                {
-                    var aliasName = name.Replace("mysqlconnection_", "");
-                    map[aliasName] = cs.Key;
-                }
-                else if (name.Contains("postgresconnection_") && dbEngine.ToLower() == "postgresql")
-                {
-                    var aliasName = name.Replace("postgresconnection_", "");
-                    map[aliasName] = cs.Key;
-                }
-                else if (name.Contains("sqlserverconnection_") && dbEngine.ToLower() == "sqlserver")
-                {
-                    var aliasName = name.Replace("sqlserverconnection_", "");
-                    map[aliasName] = cs.Key;
-                }
-                else if (name == "sqlserverconnection" && dbEngine.ToLower() == "sqlserver")
-                {
-                    map["default"] = cs.Key;
-                }
+
+                if (dbEngine == "mysql" && name.StartsWith("mysqlconnection_"))
+                    map[name.Replace("mysqlconnection_", "")] = cs.Key;
+
+                else if (dbEngine == "postgresql" && name.StartsWith("postgresconnection_"))
+                    map[name.Replace("postgresconnection_", "")] = cs.Key;
+
+                else if (dbEngine == "sqlserver" && name.StartsWith("sqlserverconnection_"))
+                    map[name.Replace("sqlserverconnection_", "")] = cs.Key;
             }
 
             if (map.Count == 0)
-            {
-                throw new Exception($"No se encontraron cadenas de conexión para el motor '{dbEngine}'.");
-            }
+                throw new Exception($"No hay ConnectionStrings para {dbEngine}");
 
             return map;
         }
 
-        // Reemplaza la firma del método para que el parámetro acepte nulos (string?)
-        // Esto corrige ambos errores CS8767 y CS8625.
         public IDbConnection GetOpenConnection(string? dbAlias = null)
         {
-            var aliasFinal = string.IsNullOrWhiteSpace(dbAlias) ? defaultAlias : dbAlias.ToLower();
-            var conn = CreateConnection(aliasFinal);
+            var conn = CreateConnection(NormalizeAlias(dbAlias));
             conn.Open();
             return conn;
         }
+
         public async Task<IDbConnection> GetOpenConnectionAsync(string? dbAlias = null)
         {
-            // 🔥 Corrección crítica: normalizar alias
-            var aliasFinal = string.IsNullOrWhiteSpace(dbAlias)
-                ? defaultAlias
-                : dbAlias.Trim().ToLower();
+            var conn = CreateConnection(NormalizeAlias(dbAlias));
 
-            var conn = CreateConnection(aliasFinal);
-
-            try
-            {
-                switch (dbEngine.ToLower())
-                {
-                    case "mysql":
-                        await ((MySqlConnection)conn).OpenAsync();
-                        break;
-                    case "postgresql":
-                        await ((NpgsqlConnection)conn).OpenAsync();
-                        break;
-                    case "sqlserver":
-                        await ((SqlConnection)conn).OpenAsync();
-                        break;
-                    default:
-                        throw new NotSupportedException($"Motor no soportado: {dbEngine}");
-                }
-               
-                return conn;
-            }
-            catch (Exception ex)
-            {
-                throw new ApplicationException(
-                    $"Error al abrir conexión asíncrona ({aliasFinal}) para motor '{dbEngine}': {ex.Message}",
-                    ex
-                );
-            }
+            if (conn is MySqlConnection my) await my.OpenAsync();
+            else if (conn is NpgsqlConnection pg) await pg.OpenAsync();
+            else if (conn is SqlConnection sql) await sql.OpenAsync();
+            else throw new NotSupportedException("Proveedor desconocido");
+            return conn;
         }
 
-       
+        private string NormalizeAlias(string? alias)
+            => string.IsNullOrWhiteSpace(alias) ? defaultAlias : alias.Trim().ToLower();
 
-        // Método para crear la conexión según el alias proporcionado
-        private IDbConnection CreateConnection(string aliasFinal)
+        private IDbConnection CreateConnection(string alias)
         {
-            if (!connectionMap.ContainsKey(aliasFinal))
+            if (!connectionMap.TryGetValue(alias, out var name))
+                throw new Exception($"Alias no existe: {alias}");
+
+            var cs = _configuration.GetConnectionString(name);
+
+            return dbEngine switch
             {
-                if (connectionMap.ContainsKey("default"))
-                {
-                    aliasFinal = "default";
-                }
-                else
-                {
-                    throw new ArgumentException($"Alias de conexión desconocido: {aliasFinal}");
-                }
-            }
-
-            var connectionName = connectionMap[aliasFinal];
-            var connectionString = _configuration.GetConnectionString(connectionName); // Usamos IConfiguration para obtener la cadena de conexión
-
-            switch (dbEngine.ToLower())
-            {
-                case "mysql":
-                    return new MySqlConnection(connectionString);
-                case "postgresql":
-                    return new NpgsqlConnection(connectionString);
-                case "sqlserver":
-                    return new SqlConnection(connectionString);
-                default:
-                    throw new NotSupportedException($"Motor de base de datos no soportado: {dbEngine}");
-            }
-           
-
+                "mysql" => new MySqlConnection(cs),
+                "postgresql" => new NpgsqlConnection(cs),
+                "sqlserver" => new SqlConnection(cs),
+                _ => throw new NotSupportedException($"Motor no soportado: {dbEngine}")
+            };
         }
 
-        // Método para obtener el nombre del proveedor activo
-        public string ProviderBsd()
-        {
-            return dbEngine;
-        }
-
-        // Método para obtener todos los alias disponibles
-        public IEnumerable<string> GetAvailableAliases()
-        {
-            return connectionMap.Keys;
-        }
+        public string ProviderBsd() => dbEngine;
+        public IEnumerable<string> GetAvailableAliases() => connectionMap.Keys;
     }
+
+
+    
 }

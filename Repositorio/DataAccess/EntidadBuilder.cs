@@ -270,9 +270,9 @@ namespace MiApp.Repository.Repositorio.DataAccess
                         return (
                             new Dictionary<string, List<string>>
                             {
-                            {"Email", new List<string> { "Required", "EmailAddress" }},
+                            {"email", new List<string> { "Required", "EmailAddress" }},
                             {"Password", new List<string> { "Required" }},
-                            {"Nombre", new List<string> { "Required" }},
+                            {"nombre", new List<string> { "Required" }},
                             {"RolId", new List<string> { "Required", "Range" }}
                             },
                             new AppResponse<object> { Message = "YES" }
@@ -281,7 +281,7 @@ namespace MiApp.Repository.Repositorio.DataAccess
                         return (
                             new Dictionary<string, List<string>>
                             {
-                            {"Nombre", new List<string> { "Required" }},
+                            {"nombre", new List<string> { "Required" }},
                             {"Precio", new List<string> { "Required", "Range" }},
                             {"CategoriaId", new List<string> { "Required" }}
                             },
@@ -310,9 +310,9 @@ namespace MiApp.Repository.Repositorio.DataAccess
                         return (
                             new Dictionary<string, CampoTipo>
                             {
-                            { "Email", new CampoTipo { Tipo = "String", EsUnico = true } },
+                            { "email", new CampoTipo { Tipo = "String", EsUnico = true } },
                             { "Password", new CampoTipo { Tipo = "String", EsUnico = false } },
-                            { "Nombre", new CampoTipo { Tipo = "String", EsUnico = false } },
+                            { "nombre", new CampoTipo { Tipo = "String", EsUnico = false } },
                             { "RolId", new CampoTipo { Tipo = "Integer", EsUnico = false } }
                             },
                             new AppResponse<object> { Message = "YES" }
@@ -321,7 +321,7 @@ namespace MiApp.Repository.Repositorio.DataAccess
                         return (
                             new Dictionary<string, CampoTipo>
                             {
-                            { "Nombre", new CampoTipo { Tipo = "String", EsUnico = true } },
+                            { "nombre", new CampoTipo { Tipo = "String", EsUnico = true } },
                             { "Precio", new CampoTipo { Tipo = "Decimal", EsUnico = false } },
                             { "CategoriaId", new CampoTipo { Tipo = "Integer", EsUnico = false } }
                             },

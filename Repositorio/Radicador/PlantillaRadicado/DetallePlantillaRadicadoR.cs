@@ -76,7 +76,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
 
                 var ResultadoD = await _DaperCrudEngine.GetAllAsync<DetallePlantillaRadicado>(QueryOptionEmp);
 
-                if (!ResultadoD.Success || ResultadoD.Data == null || ResultadoD.Data.Any())
+                if (!ResultadoD.Success || ResultadoD.Data == null || !ResultadoD.Data.Any())
                 {
                     return new AppResponse<CamposPlantillaDTO[]>
                     {

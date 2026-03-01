@@ -55,8 +55,6 @@ namespace MiApp.Repository.DataAccess
             try
             {
                
-
-
                 conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
                 RetBuild = BuildSql(_Option, ProviderBD);
 
@@ -839,7 +837,7 @@ namespace MiApp.Repository.DataAccess
 
             return parametros;
         }
-        public async Task<QueryResult<bool>> UpdateAsync<T>(QueryOptions _Option,T entity,string Usuario)
+        public async Task<QueryResult<bool>> UpdateAsync<T>(QueryOptions _Option, T entity, string Usuario)
         {
             var result = new QueryResult<bool>();
             IDbConnection? conn = null;
@@ -851,14 +849,10 @@ namespace MiApp.Repository.DataAccess
             {
                 // Validaciones básicas
                 if (string.IsNullOrWhiteSpace(_Option.TableName))
-                {
                     throw new ArgumentException("TableName es obligatorio");
-                }
 
                 if (_Option.Filters == null || !_Option.Filters.Any())
-                {
                     throw new ArgumentException("Se requiere al menos una condición en Filters para el WHERE.");
-                }
 
                 // Validación dinámica
                 if (_Option.UseValidateCampos.HasValue && _Option.UseValidateCampos.Value)
@@ -889,7 +883,7 @@ namespace MiApp.Repository.DataAccess
                     {
                         result.ErrorCode = 409;
                         result.ErrorMessage = $"Ya existe un registro con el valor '{valor}' en el campo '{campo.Nombre}'";
-                        result.Message = $"Ya existe un registro con el valor '{valor}' en el campo '{campo.Nombre}'";
+                        result.Message = result.ErrorMessage;
                         result.Success = false;
                         result.ValidationErrors.Add(new ValidationError
                         {
@@ -902,25 +896,41 @@ namespace MiApp.Repository.DataAccess
                     }
                 }
 
-                // Detectar propiedad clave
-                var keyProp = typeof(T).GetProperties()
-                    .FirstOrDefault(p => p.GetCustomAttributes(typeof(KeyAttribute), true).Any());
+                DynamicParameters parameters;
 
-                // Excluir clave del SET si está presente
-                var props = keyProp != null
-                    ? typeof(T).GetProperties().Where(p => p.Name != keyProp.Name)
-                    : typeof(T).GetProperties();
-
-                var setClause = string.Join(",", props.Select(p => $"{Sanitize(p.Name)}=@{p.Name}"));
-                var whereClause = string.Join(" AND ", _Option.Filters.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
-
-                sql = $"UPDATE {Sanitize(_Option.TableName)} SET {setClause} WHERE {whereClause}";
-
-                // Combinar parámetros: propiedades + filtros
-                var parameters = new DynamicParameters(entity);
-                foreach (var kvp in _Option.Filters)
+                // 🔑 NUEVO: soporte para Dictionary<string, object>
+                if (entity is IDictionary<string, object> dictEntity)
                 {
-                    parameters.Add(kvp.Key, kvp.Value);
+                    var setClause = string.Join(",", dictEntity.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
+                    var whereClause = string.Join(" AND ", _Option.Filters.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
+
+                    sql = $"UPDATE {Sanitize(_Option.TableName)} SET {setClause} WHERE {whereClause}";
+
+                    parameters = new DynamicParameters();
+                    foreach (var kvp in dictEntity)
+                        parameters.Add(kvp.Key, kvp.Value);
+
+                    foreach (var kvp in _Option.Filters)
+                        parameters.Add(kvp.Key, kvp.Value);
+                }
+                else
+                {
+                    // 🔹 Mantener comportamiento actual con clases/objetos anónimos
+                    var keyProp = typeof(T).GetProperties()
+                        .FirstOrDefault(p => p.GetCustomAttributes(typeof(KeyAttribute), true).Any());
+
+                    var props = keyProp != null
+                        ? typeof(T).GetProperties().Where(p => p.Name != keyProp.Name)
+                        : typeof(T).GetProperties();
+
+                    var setClause = string.Join(",", props.Select(p => $"{Sanitize(p.Name)}=@{p.Name}"));
+                    var whereClause = string.Join(" AND ", _Option.Filters.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
+
+                    sql = $"UPDATE {Sanitize(_Option.TableName)} SET {setClause} WHERE {whereClause}";
+
+                    parameters = new DynamicParameters(entity);
+                    foreach (var kvp in _Option.Filters)
+                        parameters.Add(kvp.Key, kvp.Value);
                 }
 
                 stopwatch.Start();
@@ -934,12 +944,10 @@ namespace MiApp.Repository.DataAccess
                 result.Message = "YES";
                 result.Success = true;
 
-                // Auditoría
                 if (_Option.EnableAudit)
                 {
-                    RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "UpdateAsync", result.Message);
+                    RegistrarAuditoria(sql, parameters, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "UpdateAsync", result.Message);
                 }
-
                 return result;
             }
             catch (Exception ex)
@@ -948,15 +956,13 @@ namespace MiApp.Repository.DataAccess
                 result.TotalRecords = 0;
                 result.ErrorCode = 500;
                 result.ErrorMessage = $"UpdateAsync error: {ex.Message}";
-                result.Message = $"UpdateAsync error: {ex.Message}";
+                result.Message = result.ErrorMessage;
                 result.Success = false;
 
-                // Auditoría en caso de error
                 if (_Option.EnableAudit)
                 {
                     RegistrarAuditoria(sql, _parametros, _Option.TableName, Usuario, result, false, stopwatch.ElapsedMilliseconds, "UpdateAsync", result.Message);
                 }
-
                 return result;
             }
             finally
@@ -964,6 +970,7 @@ namespace MiApp.Repository.DataAccess
                 conn?.Dispose();
             }
         }
+
         public async Task<QueryResult<bool>> UpdateDynamicWithValidationAsync(QueryOptions _Option,string Usuario)
         {
             var result = new QueryResult<bool>();
@@ -1286,25 +1293,10 @@ namespace MiApp.Repository.DataAccess
                 conn?.Dispose();
             }
         }
-
-
         public QueryOptions CreateQuery()
         {
             return new QueryOptions();
         }
-
-        // Reemplaza el método BuildSql para inicializar los miembros requeridos de RetBuild
-        //private RetBuild BuildSql(QueryOptions _Option, string ProviderBD)
-        //{
-        //    // Implementa la lógica para construir el SQL según las opciones y el proveedor de BD
-        //    // Para evitar el error CS9035, inicializa los miembros requeridos 'Sql' y 'ErrorCodes'
-        //    return new RetBuild
-        //    {
-        //        Sql = string.Empty, // O la cadena SQL generada según tu lógica
-        //        ErrorCodes = "YES"  // O el código de error generado según tu lógica
-        //    };
-        //}
-
         public RetBuild BuildSql(QueryOptions _Option, string ProviderBD)
         {
             var retBuild = new  RetBuild { Sql = string.Empty, ErrorCodes = string.Empty }; 

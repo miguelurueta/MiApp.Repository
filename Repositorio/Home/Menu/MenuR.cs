@@ -23,33 +23,18 @@ namespace MiApp.Repository.Repositorio.Home.Menu
         // ============================================================
         // 1️⃣ Solicita estructura del menú principal
         // ============================================================
-        public async Task<AppResponse<List<RaMenuPrincipal>>> SolicitaEstructuraMenuPrincipal(
-     string tipoModulo,
-     string defaultDbAlias)
+        public async Task<AppResponse<List<RaMenuPrincipal>>> SolicitaEstructuraMenuPrincipal(string tipoModulo,
+                                                                                              string defaultDbAlias)
         {
             var resultado = new QueryResult<RaMenuPrincipal>();
 
             try
             {
-                // ⚠ Validación correcta del tipo de módulo
-                //if (string.IsNullOrWhiteSpace(tipoModulo))
-                //{
-                //    return new AppResponse<List<RaMenuPrincipal>>
-                //    {
-                //        Success = false,
-                //        Message = $"Imposible detectar el tipo módulo. ({tipoModulo})",
-                //        ErrorMessage = $"Tipo módulo inválido ({tipoModulo})",
-                //        Data = null
-                //    };
-                //}
                 var filters = new Dictionary<string, object> { };
                 if (tipoModulo != "")
                 {
                     filters.Add("TipoModulo", tipoModulo);
-                    
-
                 }
-
                 var queryOptions = new QueryOptions
                 {
                     TableName = "ra_menu_principal",

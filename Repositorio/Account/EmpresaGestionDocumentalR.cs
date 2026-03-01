@@ -2,11 +2,12 @@
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
 using MiApp.Repository.Repositorio.DataAccess;
+using System.Threading.Tasks;
 namespace MiApp.Repository.Repositorio.Account
 {
     public interface IEmpresaGestionDocumentalR
     {
-        Task<AppResponse<EmpresaGestionDocumental>> SolicitaEstructuraEmpresa();
+        Task<AppResponse<List<EmpresaGestionDocumental>>> SolicitaEstructuraEmpresa();
         Task<AppResponse<EmpresaGestionDocumental>> SolicitaEstructuraEmpresaPorId(int IdEmpresa);
     }
 
@@ -25,12 +26,15 @@ namespace MiApp.Repository.Repositorio.Account
         /// Solicita la estructura de la empresa 
         /// </summary>
         /// <returns>Identificación de la empresa y razón social</returns>
-        public async Task<AppResponse<EmpresaGestionDocumental>> SolicitaEstructuraEmpresa()
+       
+
+
+        public async Task<AppResponse<List<EmpresaGestionDocumental>>> SolicitaEstructuraEmpresa()
         {
             var resultado = new QueryResult<EmpresaGestionDocumental>();
             try
             {
-                
+
                 var queryOptionEmp = new QueryOptions
                 {
                     TableName = "empresa_gestion_documental",
@@ -39,27 +43,25 @@ namespace MiApp.Repository.Repositorio.Account
                     OrderByFields = new List<OrderByField>
                 {
                     new OrderByField { Column = "ID_EMPRESA", Direction = "DESC" }
-                },
-                    Limit = 1
-                };
+                }};
 
                 // Cambiar el tipo a EmpresaGestionDocumental
                 resultado = await _DaperCrudEngine.GetAllAsync<EmpresaGestionDocumental>(queryOptionEmp);
 
                 if (resultado.Success && resultado.Data != null)
                 {
-                    return new AppResponse<EmpresaGestionDocumental>
+                    return new AppResponse<List<EmpresaGestionDocumental>>
                     {
                         Success = true,
                         Message = "YES",
                         ErrorMessage = "YES",
-                        Data = resultado.Data.FirstOrDefault(),
+                        Data = resultado.Data.ToList(),
                         Meta = AppMetaBuilder.Build(resultado, 1, 1, "EmpresaGestionDocumentalR.SolicitaEstructuraEmpresa", "")
                     };
                 }
                 else
                 {
-                    return new AppResponse<EmpresaGestionDocumental>
+                    return new AppResponse<List<EmpresaGestionDocumental>>
                     {
                         Success = false,
                         Message = "No se encontró información de la empresa.",
@@ -70,7 +72,7 @@ namespace MiApp.Repository.Repositorio.Account
             }
             catch (Exception ex)
             {
-                return new AppResponse<EmpresaGestionDocumental>
+                return new AppResponse<List<EmpresaGestionDocumental>>
                 {
                     Success = false,
                     Message = "Error al consultar la estructura de la empresa.",

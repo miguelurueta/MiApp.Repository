@@ -9,7 +9,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
     public interface ITipoDocEntranteR
     {
-        Task<AppResponse<List<Class_service_ilist_drowlist>>>
+        Task<AppResponse<List<serviceIlistdrow>>>
             SolicitaListaTipoTramite(
                 int idPlantilla,
                 int utilTipoSimple,
@@ -27,14 +27,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             _DaperCrudEngine = daperCrudEngine;
         }
 
-        public async Task<AppResponse<List<Class_service_ilist_drowlist>>>
+        public async Task<AppResponse<List<serviceIlistdrow>>>
             SolicitaListaTipoTramite(
                 int idPlantilla,
                 int utilTipoSimple,
                 int utilTipo,
                 string defaultDbAlias)
         {
-            var resultado = new QueryResult<Class_service_ilist_drowlist>();
+            var resultado = new QueryResult<serviceIlistdrow>();
 
             try
             {
@@ -69,14 +69,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     .GetAllAsync<TipoDocEntrante>(queryOptions);
 
                 // -------------------------------------------------
-                // Lista DropDown (incluye ítem vacío inicial)
+                // Lista DropDown (incluye ítem vacío inicial) 
                 // -------------------------------------------------
-                var lista = new List<Class_service_ilist_drowlist>
+                var lista = new List<serviceIlistdrow>
                 {
-                    new Class_service_ilist_drowlist
+                    new serviceIlistdrow
                     {
-                        id_value = "-1",
-                        value_campo = string.Empty
+                        idValue = null,
+                        Value = "Seleccionar"
                     }
                 };
 
@@ -86,14 +86,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 {
                     foreach (var item in resultadoD.Data)
                     {
-                        lista.Add(new Class_service_ilist_drowlist
+                        lista.Add(new serviceIlistdrow
                         {
-                            id_value = item.id_Tipo_Doc_Entrante.ToString(),
-                            value_campo = item.Descripcion_Doc
+                            idValue = Convert.ToInt32(item.id_Tipo_Doc_Entrante),
+                            Value = item.Descripcion_Doc
                         });
                     }
 
-                    return new AppResponse<List<Class_service_ilist_drowlist>>
+                    return new AppResponse<List<serviceIlistdrow>>
                     {
                         Success = true,
                         Message = "YES",
@@ -111,7 +111,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 // -------------------------------------------------
                 // Sin datos → solo ítem vacío (comportamiento original)
                 // -------------------------------------------------
-                return new AppResponse<List<Class_service_ilist_drowlist>>
+                return new AppResponse<List<serviceIlistdrow>>
                 {
                     Success = true,
                     Message = "YES",
@@ -127,7 +127,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             catch (Exception ex)
             {
-                return new AppResponse<List<Class_service_ilist_drowlist>>
+                return new AppResponse<List<serviceIlistdrow>>
                 {
                     Success = false,
                     Message = "Error consultando tipos de trámite simple",
