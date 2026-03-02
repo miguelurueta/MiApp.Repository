@@ -16,6 +16,8 @@ namespace MiApp.Repository.Repositorio.Workflow.usuario
         Task<AppResponse<object>> AsignaPermisosPerfilUsuarioWorkflow(
     int idUsuarioWorkflow,
     string defaultDbAlias);
+        Task<AppResponse<PermisosUsuarioWorkflow>> SolicitaPermisosPerfilUsuarioWorkflow(int idUsuarioWorkflow,
+    string defaultDbAlias);
     }
     public class PermisosUsuarioWorkflowR: IPermisosUsuarioWorkflowR 
     {
@@ -26,7 +28,46 @@ namespace MiApp.Repository.Repositorio.Workflow.usuario
             _DaperCrudEngine = daperCrudEngine;
             _sesion = sesion;
         }
-
+        public async Task<AppResponse<PermisosUsuarioWorkflow>> SolicitaPermisosPerfilUsuarioWorkflow(int idUsuarioWorkflow,
+    string defaultDbAlias) { 
+            try
+            {
+                var queryOptions = new QueryOptions
+                {
+                    TableName = "permisos_usuario_workflow",
+                    Filters = new Dictionary<string, object>
+            {
+                { "Usuario_Workflow_idU_suario", idUsuarioWorkflow }
+            },
+                    OrderByFields = new List<OrderByField>
+            {
+                new OrderByField { Column = "Usuario_Workflow_idU_suario", Direction = "DESC" }
+            },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+                var resultadoD = await _DaperCrudEngine.GetAllAsync<PermisosUsuarioWorkflow>(queryOptions);
+                return new AppResponse<PermisosUsuarioWorkflow>
+                {
+                    Success = resultadoD.Success,
+                    Message = resultadoD.Message,
+                    Data = resultadoD.Data?.FirstOrDefault(),
+                    Meta = AppMetaBuilder.Build(
+                        resultadoD, 1, 1,
+                        "PermisosUsuarioWorkflowR.SolicitaPermisosPerfilUsuarioWorkflow", "")
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<PermisosUsuarioWorkflow>
+                {
+                    Success = false,
+                    Message = "Error al solicitar permisos de perfil workflow.",
+                    ErrorMessage = ex.Message,
+                    Data = null
+                };
+            }
+        }
         public async Task<AppResponse<object>> AsignaPermisosPerfilUsuarioWorkflow(
     int idUsuarioWorkflow,
     string defaultDbAlias)

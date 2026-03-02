@@ -1,5 +1,7 @@
 ﻿
+using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Radicacion.Tramite;
+using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Radicacion.TipoTramite;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
@@ -8,7 +10,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
     public interface IRaRestriRelacionTramiteR
     {
-        Task<AppResponse<CDeRelacionEstadoRetriccionD>>
+        Task<AppResponses<CDeRelacionEstadoRetriccionD>>
             SolicitaEstructuraRelacionTipoRestriccion(
                 int IdTipoTramite,
                 string defaultDbAlias);
@@ -22,13 +24,12 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             _DaperCrudEngine = daperCrudEngine;
         }
 
-        public async Task<AppResponse<CDeRelacionEstadoRetriccionD>>
+        public async Task<AppResponses<CDeRelacionEstadoRetriccionD>>
             SolicitaEstructuraRelacionTipoRestriccion(
                 int IdTipoTramite,
                 string defaultDbAlias)
         {
             var resultado = new QueryResult<CDeRelacionEstadoRetriccionD>();
-
             try
             {
                 // -------------------------------------------------
@@ -69,43 +70,52 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     .GetAllAsync<CDeRelacionEstadoRetriccionD>(queryOptions);
 
                 // -------------------------------------------------
-                // Sin registros → YES + Data = null (convención)
+                // Sin registros → YES + data = null (convención)
                 // -------------------------------------------------
-                if (resultado.Data == null || resultado.Data.Any())
+                if (resultado.Data == null || !resultado.Data.Any())
                 {
-                    return new AppResponse<CDeRelacionEstadoRetriccionD>
+                    return new AppResponses<CDeRelacionEstadoRetriccionD>
                     {
-                        Success = true,
-                        Message = "YES",
-                        ErrorMessage = "",
-                        Data = null
+                        success = true,
+                        message = "YES",
+                        errors = [],
+                        data = 
+                            new CDeRelacionEstadoRetriccionD
+                            {
+                                 DescripcionTipo="",
+                                  IdTipoRestriccion=0,
+                                   IdRestriTipoDestInterno=0,
+                                    ModuloRadicacionInterna=0,
+                                     MoluloRadicacion=0,
+                                     ModuloRadicacionSimple=0
+                            }
+                         
                     };
                 }
 
                 // SingleValue
-                return new AppResponse<CDeRelacionEstadoRetriccionD>
+                return new AppResponses<CDeRelacionEstadoRetriccionD>
                 {
-                    Success = true,
-                    Message = "YES",
-                    ErrorMessage = "",
-                    Data = resultado.Data.First()
+                    success = true,
+                    message = "YES",
+                    errors = [],
+                    data = resultado.Data.First()
                 };
             }
             catch (Exception ex)
             {
-                return new AppResponse<CDeRelacionEstadoRetriccionD>
+                return new AppResponses<CDeRelacionEstadoRetriccionD>
                 {
-                    Success = false,
-                    Message = "Error consultando restricciones",
-                    ErrorMessage = ex.Message,
-                    Data = null,
-                    Meta = AppMetaBuilder.Build(
-                        resultado,
-                        0,
-                        0,
-                        "RestriccionR.SolicitaEstructuraRelacionTipoRestriccion",
-                        ""
-                    )
+                    success = false,
+                    message = "Error inesperado consultando restricciones " + ex.Message ,
+                    errors = new[] { 
+                        new AppError { 
+                            Field="",
+                            Message=ex.Message,
+                            Type="Exception"
+                        }
+                    } ,
+                    data = null,
                 };
             }
         }

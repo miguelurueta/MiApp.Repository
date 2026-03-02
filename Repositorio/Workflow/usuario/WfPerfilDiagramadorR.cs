@@ -16,6 +16,9 @@ namespace MiApp.Repository.Repositorio.Workflow.Usuario
         Task<AppResponse<object>> SolicitaPerfilDiagramadorUsuarioWorkflow(
             int idUsuarioWorkflow,
             string defaultDbAlias);
+        Task<AppResponse<WfPerfilDiagramador>> SolicitaPermisosClaimPerfilUsuarioWorkflow(
+            int idUsuarioWorkflow,
+            string defaultDbAlias);
     }
 
     public class WfPerfilDiagramadorR : IWfPerfilDiagramadorR
@@ -30,7 +33,66 @@ namespace MiApp.Repository.Repositorio.Workflow.Usuario
             _DaperCrudEngine = daperCrudEngine;
             _sesion = sesion;
         }
+        public async Task<AppResponse<WfPerfilDiagramador>> SolicitaPermisosClaimPerfilUsuarioWorkflow(
+            int idUsuarioWorkflow,
+            string defaultDbAlias)
+        {
+            try
+            {
+                var queryOptions = new QueryOptions
+                {
+                    TableName = "wf_perfil_diagramador",
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "usuario_workflow_idu_suario", idUsuarioWorkflow }
+                    },
+                    OrderByFields = new List<OrderByField>
+                    {
+                        new OrderByField { Column = "Usuario_Workflow_idU_suario", Direction = "DESC" }
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+                var resultadoD = await _DaperCrudEngine
+                    .GetAllAsync<WfPerfilDiagramador>(queryOptions);
+                if (resultadoD.Success && resultadoD.Data != null && resultadoD.Data.Any())
+                {
+                    var perfil = resultadoD.Data.First();
+                    return new AppResponse<WfPerfilDiagramador>
+                    {
+                        Success = true,
+                        Message = "YES",
+                        ErrorMessage = "YES",
+                        Data = perfil,
+                        Meta = AppMetaBuilder.Build(
+                            resultadoD, 1, 1,
+                            "WfPerfilDiagramadorR.AsignaPermisosPerfilUsuarioWorkflow",
+                            "")
+                    };
+                }
+                else
+                {
+                    return new AppResponse<WfPerfilDiagramador>
+                    {
+                        Success = false,
+                        Message = "No se encontró el perfil Workflow diagramador.",
+                        ErrorMessage = "No data found",
+                        Data = null
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<WfPerfilDiagramador>
+                {
+                    Success = false,
+                    Message = "Error consultando perfil Workflow diagramador.",
+                    ErrorMessage = ex.Message,
+                    Data = null
+                };
 
+            }
+        }
         /// <summary>
         /// Asigna permisos del perfil Diagramador Workflow directamente a SesionWorkflow.
         /// </summary>

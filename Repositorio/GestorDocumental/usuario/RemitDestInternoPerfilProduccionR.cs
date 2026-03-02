@@ -1,4 +1,6 @@
 ﻿using DocuArchiCore.Abstractions.Security;
+using MiApp.DTOs.DTOs.Errors;
+using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.GestorDocumental.usuario;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
@@ -14,11 +16,10 @@ using System.Threading.Tasks;
 using System.Web;
 namespace MiApp.Repository.Repositorio.GestorDocumental.usuario
 {
-  
-
     public interface IRemitDestInternoPerfilProduccionR
     {
-        Task<AppResponse<object>> AsignaPermisosPerfilUsuarioGestion(int idUsuarioGestion, string defaultDbAlias);
+        Task<ErrorController.AppResponse<object>> AsignaPermisosPerfilUsuarioGestion(int idUsuarioGestion, string defaultDbAlias);
+        Task<DTOs.DTOs.Utilidades.AppResponses<RemitDestInternoPerfilProduccion>> SolicitaRemitDestInternoPerfilProduccion(int idUsuarioGestion,string defaultDbAlias);
     }
 
     public class RemitDestInternoPerfilProduccionR : IRemitDestInternoPerfilProduccionR
@@ -33,8 +34,69 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.usuario
             _DaperCrudEngine = daperCrudEngine;
             _sesion = sesion;
         }
+        public async Task<AppResponses<RemitDestInternoPerfilProduccion>>SolicitaRemitDestInternoPerfilProduccion(int idUsuarioGestion,
+            string defaultDbAlias)
+        {
+            try
+            {
+                var queryOptionsEmp = new QueryOptions
+                {
+                    TableName = "remit_dest_interno_perfil_produccion",
+                    Filters = new Dictionary<string, object>
+            {
+                { "remit_dest_interno_idremit_dest_interno", idUsuarioGestion }
+            },
+                    OrderByFields = new List<OrderByField>
+            {
+                new OrderByField { Column = "id_perfil_produccion", Direction = "DESC" }
+            },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
 
-        public async Task<AppResponse<object>> AsignaPermisosPerfilUsuarioGestion(
+                var resultadoD = await _DaperCrudEngine
+                    .GetAllAsync<RemitDestInternoPerfilProduccion>(queryOptionsEmp);
+
+                if (!resultadoD.Success || resultadoD.Data == null || !resultadoD.Data.Any())
+                {
+                    return new DTOs.DTOs.Utilidades.AppResponses<RemitDestInternoPerfilProduccion>
+                    {
+                        success = false,
+                        message = $"No existe un perfil de gestión para el usuario {idUsuarioGestion}.",
+                        errors = new[] {
+                            new AppError
+                            {
+                                Message = $"No existe un perfil de gestión para el usuario {idUsuarioGestion}.",
+                                Type = "Login",
+                                Field = "RemitDestInternoPerfilProduccionR.SolicitaRemitDestInternoPerfilProduccion"
+                            }
+                        },
+                        data = null
+                    };
+                }
+                var perfil = resultadoD.Data.First();
+                return new DTOs.DTOs.Utilidades.AppResponses<RemitDestInternoPerfilProduccion>
+                {
+                    success = true,
+                    message = "PERFIL_REMITIDO",
+                    data = perfil
+                };
+            }
+            catch (Exception ex) {
+                return new DTOs.DTOs.Utilidades.AppResponses<RemitDestInternoPerfilProduccion>
+                {
+                    success = false,
+                    message = "Error al solicitar perfil de gestión.",
+                    errors = new[] { new AppError {
+                           Message = ex.Message,
+                           Type = "Exception",
+                           Field = "RemitDestInternoPerfilProduccionR.SolicitaRemitDestInternoPerfilProduccion"
+                       } },
+                    data = null
+                };
+            }
+        }
+        public async Task<ErrorController.AppResponse<object>> AsignaPermisosPerfilUsuarioGestion(
      int idUsuarioGestion,
      string defaultDbAlias)
         {
@@ -60,7 +122,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.usuario
 
                 if (!resultadoD.Success || resultadoD.Data == null || !resultadoD.Data.Any())
                 {
-                    return new AppResponse<object>
+                    return new ErrorController.AppResponse<object>
                     {
                         Success = false,
                         Message = $"No existe un perfil de gestión para el usuario {idUsuarioGestion}.",
@@ -161,7 +223,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.usuario
                 // -------- Correspondencia --------
                 _sesion.UTILGCOROptionHCarchivaTramite = perfil.UTILGCOROptionHCarchivaTramite;
 
-                return new AppResponse<object>
+                return new ErrorController.AppResponse<object>
                 {
                     Success = true,
                     Message = "PERMISOS_ASIGNADOS",
@@ -172,7 +234,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.usuario
             }
             catch (Exception ex)
             {
-                return new AppResponse<object>
+                return new ErrorController.AppResponse<object>
                 {
                     Success = false,
                     Message = "Error al asignar permisos de perfil.",

@@ -160,15 +160,15 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         //        resultado = await _dapperCrudEngine.GetAllAsync<object>(queryOptions);
 
         //        // 🔹 Validación de retorno
-        //        if (resultado.Success && resultado.Data != null && resultado.Data.Any())
+        //        if (resultado.success && resultado.data != null && resultado.data.Any())
         //        {
         //            return new AppResponse<object>
         //            {
-        //                Success = true,
-        //                Message = "YES",
+        //                success = true,
+        //                message = "YES",
         //                ErrorMessage = "YES",
-        //                Data = resultado.Data,
-        //                Meta = AppMetaBuilder.Build(resultado, 1, 1,
+        //                data = resultado.data,
+        //                meta = AppMetaBuilder.Build(resultado, 1, 1,
         //                    "PermisosPlantillaR.SolicitaPlantillasRadicadoPermitidasUsuarioRadicador", "")
         //            };
         //        }
@@ -177,11 +177,11 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         //            // ✔ Cuando NO hay registros, NO es error. Es comportamiento normal.
         //            return new AppResponse<object>
         //            {
-        //                Success = true,
-        //                Message = "NO_RECORD_FOUND",
+        //                success = true,
+        //                message = "NO_RECORD_FOUND",
         //                ErrorMessage = "NO_RECORD_FOUND",
-        //                Data = null,
-        //                Meta = null
+        //                data = null,
+        //                meta = null
         //            };
         //        }
         //    }
@@ -189,11 +189,11 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         //    {
         //        return new AppResponse<object>
         //        {
-        //            Success = false,
-        //            Message = "Error general consultando plantillas de radicación permitidas.",
-        //            ErrorMessage = ex.Message,
-        //            Data = null,
-        //            Meta = AppMetaBuilder.Build(resultado, 1, 1,
+        //            success = false,
+        //            message = "Error general consultando plantillas de radicación permitidas.",
+        //            ErrorMessage = ex.message,
+        //            data = null,
+        //            meta = AppMetaBuilder.Build(resultado, 1, 1,
         //                "PermisosPlantillaR.SolicitaPlantillasRadicadoPermitidasUsuarioRadicador", "")
         //        };
         //    }

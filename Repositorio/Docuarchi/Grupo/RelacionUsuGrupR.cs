@@ -83,7 +83,7 @@ namespace MiApp.Repository.Repositorio.Docuarchi.Grupo
                         Message = "YES",
                         Data = resultadoD.Data.FirstOrDefault(),
                         Meta = AppMetaBuilder.Build(resultadoD, 1, 1,
-                                "RelacionUsuGrupR.SolicitaRelacionUsuarioGrupo", "")
+                                "RelacionUsuGrupR.AppResponse", "")
                     };
                 }
 
@@ -105,7 +105,7 @@ namespace MiApp.Repository.Repositorio.Docuarchi.Grupo
                     ErrorMessage = ex.Message,
                     Data = null,
                     Meta = AppMetaBuilder.Build(resultado, 0, 0,
-                            "RelacionUsuGrupR.SolicitaRelacionUsuarioGrupo", "")
+                            "RelacionUsuGrupR.AppResponse", "")
                 };
             }
         }

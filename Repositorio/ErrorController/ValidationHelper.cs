@@ -11,7 +11,7 @@ namespace MiApp.Repository.ErrorController
         /// <param name="errores">Uno o varios errores de validación.</param>
         public static AppResponse<object> BuildValidationErrorResponse(string mensaje, params ValidationError[] errores)
         {
-            var listaErroresTexto = new List<string>();
+            var listaErroresTexto = new List<object>();
             var listaErroresValidacion = new List<ValidationError>();
 
             if (errores != null && errores.Length > 0)

@@ -8,7 +8,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
 {
     public interface IRaRadTipoRadicacionR
     {
-        Task<AppResponse<List<Class_service_ilist_drowlist>>>
+        Task<AppResponse<List<serviceIlistdrow>>>
             SolicitaListaTipoRadicado(string defaultDbAlias);
     }
     public class RaRadTipoRadicacionR : IRaRadTipoRadicacionR
@@ -24,10 +24,10 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         /// Funcion que solicita la lista de tipos de radicados.
         /// Ing. Miguel Angel Urueta Miranda — 2025-11-06
         /// </summary>
-        public async Task<AppResponse<List<Class_service_ilist_drowlist>>>
+        public async Task<AppResponse<List<serviceIlistdrow>>>
             SolicitaListaTipoRadicado(string defaultDbAlias)
         {
-            var Resultado = new QueryResult<Class_service_ilist_drowlist>();
+            var Resultado = new QueryResult<serviceIlistdrow>();
 
             try
             {
@@ -43,28 +43,18 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
 
                 var resultadoD = await _DaperCrudEngine.GetAllAsync<RaRadTipoRadicacion>(queryOptions);
 
-                var lista = new List<Class_service_ilist_drowlist>
-                {
-                    // Item inicial como en la lógica original VB
-                    new Class_service_ilist_drowlist
-                    {
-                        id_value = "-1",
-                        value_campo = ""
-                    }
-                };
-
+                var lista = new List<serviceIlistdrow>{};
                 if (resultadoD.Success && resultadoD.Data != null && resultadoD.Data.Any())
                 {
                     foreach (var item in resultadoD.Data)
                     {
-                        lista.Add(new Class_service_ilist_drowlist
+                        lista.Add(new serviceIlistdrow
                         {
-                            id_value = item.IdTipoRadicado.ToString(),
-                            value_campo = item.TipoRadicado
+                            idValue = Convert.ToInt32(item.IdTipoRadicado),
+                            Value = item.TipoRadicado
                         });
                     }
-
-                    return new AppResponse<List<Class_service_ilist_drowlist>>
+                    return new AppResponse<List<serviceIlistdrow>>
                     {
                         Success = true,
                         Message = "YES",
@@ -75,7 +65,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                 }
                 else
                 {
-                    return new AppResponse<List<Class_service_ilist_drowlist>>
+                    return new AppResponse<List<serviceIlistdrow>>
                     {
                         Success = true,
                         Message = "YES",
@@ -87,7 +77,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
             }
             catch (Exception ex)
             {
-                return new AppResponse<List<Class_service_ilist_drowlist>>
+                return new AppResponse<List<serviceIlistdrow>>
                 {
                     Success = false,
                     Message = "Error consultando tipos de radicado",
