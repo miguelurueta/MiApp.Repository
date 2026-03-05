@@ -2,8 +2,10 @@
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Radicacion.Tramite;
 using MiApp.DTOs.DTOs.Utilidades;
+using MiApp.Models.Models.Radicacion.PlantillaRadicado;
 using MiApp.Repository.Repositorio.DataAccess;
 using System.Data;
+using System.Text.RegularExpressions;
 
 namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
@@ -12,7 +14,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         Task<AppResponses<RegistrarRadicacionEntranteResponseDto>> RegistrarRadicacionEntranteAsync(
             RegistrarRadicacionEntranteRequestDto request,
             int idUsuarioRadicador,
-            string defaultDbAlias);
+            string defaultDbAlias,
+            SystemPlantillaRadicado estructuraPlantilla);
     }
 
     public sealed class RegistrarRadicacionEntranteRepository : IRegistrarRadicacionEntranteRepository
@@ -27,7 +30,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         public async Task<AppResponses<RegistrarRadicacionEntranteResponseDto>> RegistrarRadicacionEntranteAsync(
             RegistrarRadicacionEntranteRequestDto request,
             int idUsuarioRadicador,
-            string defaultDbAlias)
+            string defaultDbAlias,
+            SystemPlantillaRadicado estructuraPlantilla)
         {
             if (string.IsNullOrWhiteSpace(defaultDbAlias))
             {
@@ -44,11 +48,18 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 return Validation("usuarioid", "usuarioid invalido");
             }
 
+            if (estructuraPlantilla == null)
+            {
+                return Validation("estructuraPlantilla", "EstructuraPlantilla requerida");
+            }
+
             IDbConnection? conn = null;
             IDbTransaction? trans = null;
 
             try
             {
+                var nombreTablaPlantilla = ResolvePlantillaTableName(estructuraPlantilla.Nombre_Plantilla_Radicado);
+
                 conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias);
                 trans = conn.BeginTransaction();
 
@@ -57,9 +68,23 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 var nuevoConsecutivoCodBarra = secuencia.ConsecutivoCodBarra + 1;
 
                 await ExecuteQ02UpdateConsecutivoAsync(conn, trans, request.IdPlantilla, nuevoConsecutivo, nuevoConsecutivoCodBarra);
-                var idRadicadoPlantilla = await ExecuteQ03InsertPlantillaAsync(conn, trans, request, idUsuarioRadicador, nuevoConsecutivo, nuevoConsecutivoCodBarra);
+                var idRadicadoPlantilla = await ExecuteQ03InsertPlantillaAsync(
+                    conn,
+                    trans,
+                    nombreTablaPlantilla,
+                    request,
+                    idUsuarioRadicador,
+                    nuevoConsecutivo,
+                    nuevoConsecutivoCodBarra);
                 await ExecuteQ04InsertRelacionesAsync(conn, trans, request, idRadicadoPlantilla, nuevoConsecutivo);
-                await ExecuteQ05InsertRegistroGeneralAsync(conn, trans, request.IdPlantilla, idRadicadoPlantilla, nuevoConsecutivo, nuevoConsecutivoCodBarra);
+                await ExecuteQ05InsertRegistroGeneralAsync(
+                    conn,
+                    trans,
+                    request.IdPlantilla,
+                    idRadicadoPlantilla,
+                    nombreTablaPlantilla,
+                    nuevoConsecutivo,
+                    nuevoConsecutivoCodBarra);
                 var idRespuesta = await ExecuteQ06InsertSolicitudRespuestaAsync(conn, trans, request, idUsuarioRadicador, idRadicadoPlantilla);
                 await ExecuteQ07InsertLogRespuestaAsync(conn, trans, idRespuesta, idUsuarioRadicador);
                 await ExecuteQ08InsertEstadoInicialAsync(conn, trans, request, idUsuarioRadicador, idRadicadoPlantilla, nuevoConsecutivo);
@@ -163,12 +188,12 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         private static async Task<int> ExecuteQ03InsertPlantillaAsync(
             IDbConnection conn,
             IDbTransaction trans,
+            string tablaPlantilla,
             RegistrarRadicacionEntranteRequestDto request,
             int idUsuarioRadicador,
             int consecutivoRad,
             int consecutivoCodBarra)
         {
-            var tablaPlantilla = ResolvePlantillaTable(request.IdPlantilla);
             var sql = $"""
                 /* Q03 */
                 INSERT INTO {tablaPlantilla}
@@ -229,6 +254,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             IDbTransaction trans,
             int idPlantilla,
             int idRadicadoPlantilla,
+            string nombrePlantilla,
             int consecutivo,
             int consecutivoCodBarra)
         {
@@ -244,7 +270,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             {
                 idPlantilla,
                 idRadicadoPlantilla,
-                nombrePlantilla = $"plantilla_{idPlantilla}",
+                nombrePlantilla,
                 consecutivo,
                 consecutivoCodBarra,
                 flagFlow = 1
@@ -352,19 +378,20 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }, trans);
         }
 
-        private static string ResolvePlantillaTable(int idPlantilla)
+        private static string ResolvePlantillaTableName(string nombrePlantillaRadicado)
         {
-            var allowedTables = new Dictionary<int, string>
+            if (string.IsNullOrWhiteSpace(nombrePlantillaRadicado))
             {
-                [100] = "ra_plantilla_100"
-            };
-
-            if (!allowedTables.TryGetValue(idPlantilla, out var table))
-            {
-                throw new InvalidOperationException($"No existe tabla de plantilla permitida para idPlantilla={idPlantilla}.");
+                throw new InvalidOperationException("Nombre de plantilla radicado vacío.");
             }
 
-            return table;
+            var trimmed = nombrePlantillaRadicado.Trim();
+            if (!Regex.IsMatch(trimmed, "^[A-Za-z0-9_]+$"))
+            {
+                throw new InvalidOperationException($"Nombre de plantilla inválido: {trimmed}");
+            }
+
+            return trimmed;
         }
 
         private sealed class Q01ConsecutivoRow
