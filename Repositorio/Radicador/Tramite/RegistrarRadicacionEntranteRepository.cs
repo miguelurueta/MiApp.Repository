@@ -123,25 +123,23 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             IDbTransaction trans,
             int idPlantilla)
         {
-            const string sqlConsecutivoRad = """
+            const string sql = """
                 /* Q01 */
-                SELECT Consecutivo_Rad
+                SELECT
+                    Consecutivo_Rad AS ConsecutivoRad,
+                    Consecutivo_CodBarra AS ConsecutivoCodBarra
                 FROM system_plantilla_radicado
                 WHERE id_plantilla = @idPlantilla
                 FOR UPDATE;
                 """;
 
-            const string sqlConsecutivoCodBarra = """
-                /* Q01 */
-                SELECT Consecutivo_CodBarra
-                FROM system_plantilla_radicado
-                WHERE id_plantilla = @idPlantilla
-                FOR UPDATE;
-                """;
+            var row = await conn.QuerySingleOrDefaultAsync<Q01ConsecutivoRow>(sql, new { idPlantilla }, trans);
+            if (row == null)
+            {
+                return (0, 0);
+            }
 
-            var consecutivoRad = await conn.ExecuteScalarAsync<int?>(sqlConsecutivoRad, new { idPlantilla }, trans) ?? 0;
-            var consecutivoCodBarra = await conn.ExecuteScalarAsync<int?>(sqlConsecutivoCodBarra, new { idPlantilla }, trans) ?? 0;
-            return (consecutivoRad, consecutivoCodBarra);
+            return (row.ConsecutivoRad, row.ConsecutivoCodBarra);
         }
 
         private static async Task ExecuteQ02UpdateConsecutivoAsync(
@@ -367,6 +365,12 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
 
             return table;
+        }
+
+        private sealed class Q01ConsecutivoRow
+        {
+            public int ConsecutivoRad { get; set; }
+            public int ConsecutivoCodBarra { get; set; }
         }
 
         private static AppResponses<RegistrarRadicacionEntranteResponseDto> Validation(string field, string message)
