@@ -1,5 +1,7 @@
 ﻿
 using MiApp.DTOs.DTOs.General;
+using MiApp.DTOs.DTOs.Errors;
+using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Radicacion.TipoTramite;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
@@ -9,6 +11,9 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
     public interface ITipoDocEntranteR
     {
+        Task<AppResponses<TipoDocEntrante>> SolicitaEstructuraTipoDoEntrante(
+            int idTipoDocEntrante,
+            string defaultDbAlias);
         Task<AppResponse<List<serviceIlistdrow>>>
             SolicitaListaTipoTramite(
                 int idPlantilla,
@@ -25,6 +30,70 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         public TipoDocEntranteR(IDapperCrudEngine daperCrudEngine)
         {
             _DaperCrudEngine = daperCrudEngine;
+        }
+
+        public async Task<AppResponses<TipoDocEntrante>> SolicitaEstructuraTipoDoEntrante(
+            int idTipoDocEntrante,
+            string defaultDbAlias)
+        {
+            try
+            {
+                var queryOptions = new QueryOptions
+                {
+                    TableName = "tipo_doc_entrante",
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "id_Tipo_Doc_Entrante", idTipoDocEntrante }
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+
+                var queryResult = await _DaperCrudEngine.GetAllAsync<TipoDocEntrante>(queryOptions);
+                if (queryResult.Success && queryResult.Data != null && queryResult.Data.Any())
+                {
+                    return new AppResponses<TipoDocEntrante>
+                    {
+                        success = true,
+                        message = "YES",
+                        data = queryResult.Data.First(),
+                        errors = []
+                    };
+                }
+
+                return new AppResponses<TipoDocEntrante>
+                {
+                    success = false,
+                    message = $"Imposible encontrar estructura tipo documento entrante ({idTipoDocEntrante})",
+                    data = null,
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Type = "Field",
+                            Field = "idTipoDocEntrante",
+                            Message = "No se encontró tipo_doc_entrante para el id solicitado."
+                        }
+                    ]
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponses<TipoDocEntrante>
+                {
+                    success = false,
+                    message = "Inconsistencia funcion SolicitaEstructuraTipoDoEntrante " + ex.Message,
+                    data = null,
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Type = "Exception",
+                            Message = ex.Message
+                        }
+                    ]
+                };
+            }
         }
 
         public async Task<AppResponse<List<serviceIlistdrow>>>

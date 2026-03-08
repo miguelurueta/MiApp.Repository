@@ -20,6 +20,10 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
             int IdPlantillaRadicado,
             string nombreCampo,
             string defaultDbAlias);
+
+        Task<AppResponse<DetallePlantillaRadicado[]>> SolicitaCamposDnamicos(
+            int IdPlantillaRadicado,
+            string defaultDbAlias);
     }
     public class DetallePlantillaRadicadoR : IDetallePlantillaRadicadoR
     {
@@ -237,6 +241,57 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     ErrorMessage = ex.Message,
                     Data = null,
                     Meta = null
+                };
+            }
+        }
+
+        public async Task<AppResponse<DetallePlantillaRadicado[]>> SolicitaCamposDnamicos(
+            int IdPlantillaRadicado,
+            string defaultDbAlias)
+        {
+            try
+            {
+                var options = new QueryOptions
+                {
+                    TableName = "detalle_plantilla_radicado",
+                    Filters = new Dictionary<string, object>
+                    {
+                        {"System_Plantilla_Radicado_id_Plantilla", IdPlantillaRadicado}
+                    },
+                    OrderByFields = new List<OrderByField>
+                    {
+                        new OrderByField { Column = "Orden_Campo", Direction = "ASC" }
+                    },
+                    DefaultAlias = defaultDbAlias
+                };
+
+                var result = await _DaperCrudEngine.GetAllAsync<DetallePlantillaRadicado>(options);
+                if (!result.Success)
+                {
+                    return new AppResponse<DetallePlantillaRadicado[]>
+                    {
+                        Success = false,
+                        Message = "Error consultando campos dinamicos",
+                        ErrorMessage = result.ErrorMessage ?? result.Message,
+                        Data = null
+                    };
+                }
+
+                return new AppResponse<DetallePlantillaRadicado[]>
+                {
+                    Success = true,
+                    Message = "OK",
+                    Data = result.Data?.ToArray() ?? []
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<DetallePlantillaRadicado[]>
+                {
+                    Success = false,
+                    Message = "Error consultando campos dinamicos",
+                    ErrorMessage = ex.Message,
+                    Data = null
                 };
             }
         }
