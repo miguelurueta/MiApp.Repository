@@ -21,6 +21,9 @@ namespace MiApp.Services.Service.Usuario
         Task<AppResponse<RemitDestInterno>> SolicitaRelacionUsuarioDocuarchiGestion(
             int IdUsuarioDocuarchi,
             string defaultDbAlias);
+        Task<AppResponses<NombreAreaRemitdestDto>> SolicitaIdAreaNombreAreaDestinatario(
+            int idUsuarioDestinatario,
+            string defaultDbAlias);
         Task<AppResponse<List<rowTomSelect>>> SolicitaAutoCompleteDestinatarioRestriccion(
             parameterRestricionDestinatario param,
             int IdUsuarioGestionRadicado, 
@@ -263,6 +266,87 @@ namespace MiApp.Services.Service.Usuario
                         1,
                         "RemitDestInternoR.SolicitaRelacionUsuarioDocuarchiGestion",
                         "")
+                };
+            }
+        }
+
+        /// <summary>
+        /// Fecha 2026-03-06
+        /// Migración de: Solicita_id_area_nombre_area_destinatario (VB)
+        /// </summary>
+        /// <param name="idUsuarioDestinatario"></param>
+        /// <param name="defaultDbAlias"></param>
+        /// <returns></returns>
+        public async Task<AppResponses<NombreAreaRemitdestDto>> SolicitaIdAreaNombreAreaDestinatario(
+            int idUsuarioDestinatario,
+            string defaultDbAlias)
+        {
+            try
+            {
+                var options = new QueryOptions
+                {
+                    TableName = "remit_dest_interno AS rdi",
+                    Columns =
+                    [
+                        "adr.Codigo_Area AS IdArea",
+                        "adr.nombre_area AS NombreArea",
+                        "rdi.Cargo_Remite AS CargoRemite"
+                    ],
+                    Joins =
+                    [
+                        "INNER JOIN areas_depart_radicacion AS adr ON (adr.Codigo_Area = rdi.Areas_Dep_Radicacion_id_Areas_Dep)"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "id_Remit_Dest_Int", idUsuarioDestinatario }
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+
+                var resultadoD = await _DaperCrudEngine.GetAllAsync<NombreAreaRemitdestDto>(options);
+                if (resultadoD.Success && resultadoD.Data != null && resultadoD.Data.Any())
+                {
+                    return new AppResponses<NombreAreaRemitdestDto>
+                    {
+                        success = true,
+                        message = "YES",
+                        data = resultadoD.Data.First(),
+                        errors = []
+                    };
+                }
+
+                return new AppResponses<NombreAreaRemitdestDto>
+                {
+                    success = false,
+                    message = $"Imposible encontrar el area del (remitente o destinatario interno) codigo ({idUsuarioDestinatario}), por favor asigne una área o contacte a su administrador",
+                    data = null,
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Type = "Field",
+                            Field = "idUsuarioDestinatario",
+                            Message = "No se encontró área asociada al destinatario interno."
+                        }
+                    ]
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponses<NombreAreaRemitdestDto>
+                {
+                    success = false,
+                    message = "Inconsistencia funcion SolicitaIdAreaNombreAreaDestinatario " + ex.Message,
+                    data = null,
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Type = "Exception",
+                            Message = ex.Message
+                        }
+                    ]
                 };
             }
         }

@@ -23,6 +23,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\MiApp.Services\Service\Radicacion\Tramite\RegistroPlantillaBuilder.cs" Link="Repositorio\Radicador\Tramite\RegistroPlantillaBuilder.cs" />
+    <Compile Include="..\MiApp.Services\Service\Radicacion\Tramite\RegistroGeneralBuilder.cs" Link="Repositorio\Radicador\Tramite\RegistroGeneralBuilder.cs" />
+    <Compile Include="..\MiApp.Services\Service\Radicacion\Tramite\RegistroEstadoIniciallBuilder.cs" Link="Repositorio\Radicador\Tramite\RegistroEstadoIniciallBuilder.cs" />
+    <Compile Include="..\MiApp.Services\Service\Radicacion\Tramite\RegistroLogRespuestalBuilder.cs" Link="Repositorio\Radicador\Tramite\RegistroLogRespuestalBuilder.cs" />
+    <Compile Include="..\MiApp.Services\Service\Radicacion\Tramite\RegistroRadicacionPolicyService.cs" Link="Repositorio\Radicador\Tramite\RegistroRadicacionPolicyService.cs" />
+    <Compile Include="..\MiApp.Services\Service\Radicacion\Tramite\RegistroSolicitudRespuestaBuilder.cs" Link="Repositorio\Radicador\Tramite\RegistroSolicitudRespuestaBuilder.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="Repositorio\GestionCorrespondencia\InicioCorrespondencia\" />
     <Folder Include="Repositorio\Workflow\RutaTrabajo\" />
   </ItemGroup>
