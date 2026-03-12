@@ -63,12 +63,13 @@ namespace MiApp.Repository.Repositorio.Radicador.Configuracion
                     TableName = "ra_rad_config_plantilla_radicacion",
                     Columns =
                     [
-                        "id_config_plantilla_radicacion",
+                        "id_rad_config_plantilla_radicacion",
                         "system_plantilla_radicado_id_Plantilla",
                         "Tipo_radicacion_plantilla",
-                        "requiere_respuesta",
-                        "util_tipo_modulo_envio",
-                        "estado"
+                        "Descripcion_tipo_radicacion",
+                        "util_notificacion_remitente",
+                        "util_notificacion_destinatario",
+                        "util_valida_restriccion_radicacion"
                     ],
                     Filters = new Dictionary<string, object>
                     {
@@ -79,7 +80,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Configuracion
                     [
                         new OrderByField
                         {
-                            Column = "id_config_plantilla_radicacion",
+                            Column = "id_rad_config_plantilla_radicacion",
                             Direction = "DESC"
                         }
                     ],
