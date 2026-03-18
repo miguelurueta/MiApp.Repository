@@ -18,6 +18,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             int idUsuarioGestion,
             string defaultDbAlias,
             string ipUsuario,
+            int tipoModuloRadicacion,
             string moduloRegistro,
             SystemPlantillaRadicado estructuraPlantilla,
             IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
@@ -71,6 +72,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             int idUsuarioGestion,
             string defaultDbAlias,
             string ipUsuario,
+            int tipoModuloRadicacion,
             string moduloRegistro,
             SystemPlantillaRadicado estructuraPlantilla,
             IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
@@ -107,6 +109,10 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             if (string.IsNullOrWhiteSpace(moduloRegistro))
             {
                 moduloRegistro = "RADICACION";
+            }
+            if (tipoModuloRadicacion <= 0)
+            {
+                tipoModuloRadicacion = 1;
             }
 
             if (estructuraPlantilla == null)
@@ -164,6 +170,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 var idAreaRadicado = ResolveIdAreaRemitDestInterno(request, parametrosBackendResult);
                 var consecutivoRadicadoTexto = SolicitaCuerpoRadicado(idAreaRadicado, request.IdPlantilla, nuevoConsecutivo.ToString());
                 var consecutivoCodBarraTexto = SolicitaCuerpoRadicado(idAreaRadicado, request.IdPlantilla, nuevoConsecutivoCodBarra.ToString());
+                request.tipoModuloRadicacion = tipoModuloRadicacion;
                 var decision = _registroRadicacionPolicyService.Evaluate(request, citaEstructuraTipoDoEntrante);
 
                 await ExecuteQAsync("Q02", () => ExecuteQ02UpdateConsecutivoAsync(conn, trans, request.IdPlantilla, nuevoConsecutivo, nuevoConsecutivoCodBarra));
@@ -243,6 +250,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                             ["dbAlias"] = defaultDbAlias,
                             ["idUsuarioRadicador"] = idUsuarioRadicador,
                             ["idUsuarioGestion"] = idUsuarioGestion,
+                            ["tipoModuloRadicacion"] = tipoModuloRadicacion,
                             ["moduloRegistro"] = moduloRegistro,
                             ["q09Ejecutado"] = decision.EjecutaQ09
                         }
