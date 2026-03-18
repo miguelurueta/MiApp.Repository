@@ -3,7 +3,7 @@ using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Radicacion.Configuracion;
 using MiApp.Repository.DataAccess;
 
-namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
+namespace MiApp.Repository.Repositorio.Configuracion
 {
     /// <summary>
     /// Repository para consultar la configuración asociada a una plantilla de radicación.
