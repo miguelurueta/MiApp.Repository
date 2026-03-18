@@ -1,0 +1,371 @@
+using Dapper;
+using MiApp.DTOs.DTOs.Errors;
+using MiApp.DTOs.DTOs.Utilidades;
+using MiApp.DTOs.DTOs.Workflow.RutaTrabajo;
+using MiApp.DTOs.DTOs.Radicacion.Tramite;
+using MiApp.Models.Models.Workflow.RutaTrabajo;
+using MiApp.Repository.Repositorio.DataAccess;
+using System.Data;
+using System.Text.RegularExpressions;
+
+namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
+{
+    /// <summary>
+    /// Repository para registrar atomicamente una tarea workflow y su metadata asociada.
+    /// </summary>
+    public interface IRegistroRadicadoTareaWorkflowRepository
+    {
+        /// <summary>
+        /// Registra una tarea workflow en INICIO_TAREAS_WORKFLOW, DAT_ADIC_TAR{NombreRuta}
+        /// y ESTADOS_TAREA_WORKFLOW dentro de una sola transaccion.
+        /// </summary>
+        Task<AppResponses<RegistroTareaWorkflowResultDto>> RegistrarTareaWorkflowAsync(
+            int idRuta,
+            string nombreRuta,
+            int idGabinete,
+            int? idImagen,
+            int idActividadWorkflow,
+            int idUsuarioWorkflow,
+            int idFlujoTrabajo,
+            int idActiovidadFujoTrabajo,
+            int idUsuarioWorkflowFlujoTrabajo,
+            int estadoActividaModuloRad,
+            int estadoModuloRadicado,
+            int estadoRecuperacionFlujoTrabajo,
+            IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
+            DateTime fechaIni,
+            string defaultDbAlias);
+    }
+
+    public sealed class RegistroRadicadoTareaWorkflowRepository : IRegistroRadicadoTareaWorkflowRepository
+    {
+        private static readonly Regex SafeRouteRegex = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
+        private readonly IDbConnectionFactory _dbConnectionFactory;
+
+        public RegistroRadicadoTareaWorkflowRepository(IDbConnectionFactory dbConnectionFactory)
+        {
+            _dbConnectionFactory = dbConnectionFactory;
+        }
+
+        /// <inheritdoc />
+        public async Task<AppResponses<RegistroTareaWorkflowResultDto>> RegistrarTareaWorkflowAsync(
+            int idRuta,
+            string nombreRuta,
+            int idGabinete,
+            int? idImagen,
+            int idActividadWorkflow,
+            int idUsuarioWorkflow,
+            int idFlujoTrabajo,
+            int idActiovidadFujoTrabajo,
+            int idUsuarioWorkflowFlujoTrabajo,
+            int estadoActividaModuloRad,
+            int estadoModuloRadicado,
+            int estadoRecuperacionFlujoTrabajo,
+            IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
+            DateTime fechaIni,
+            string defaultDbAlias)
+        {
+            if (idRuta <= 0) return Validation("idRuta", "IdRuta requerido");
+            if (string.IsNullOrWhiteSpace(nombreRuta)) return Validation("nombreRuta", "NombreRuta requerido");
+            if (!SafeRouteRegex.IsMatch(nombreRuta.Trim())) return Validation("nombreRuta", "NombreRuta invalido");
+            if (idGabinete <= 0) return Validation("idGabinete", "IdGabinete requerido");
+            if (idActividadWorkflow <= 0) return Validation("idActividadWorkflow", "IdActividadWorkflow requerido");
+            if (idUsuarioWorkflow <= 0) return Validation("idUsuarioWorkflow", "IdUsuarioWorkflow requerido");
+            if (idFlujoTrabajo <= 0) return Validation("IdFlujoTrabajo", "IdFlujoTrabajo requerido");
+            if (idActiovidadFujoTrabajo <= 0) return Validation("IdActiovidadFujoTrabajo", "IdActiovidadFujoTrabajo requerido");
+            if (idUsuarioWorkflowFlujoTrabajo <= 0) return Validation("idUsuarioWorkflowFlujoTrabajo", "IdUsuarioWorkflowFlujoTrabajo requerido");
+            if (string.IsNullOrWhiteSpace(defaultDbAlias)) return Validation("defaultDbAlias", "DefaultDbAlias requerido");
+            if (relaciones == null) return Validation("relaciones", "RelacionCamposRutaWorklflowDto requerido");
+
+            var rutaNormalizada = nombreRuta.Trim();
+            var nombreTablaDinamica = $"DAT_ADIC_TAR{rutaNormalizada}";
+            IDbConnection? conn = null;
+            IDbTransaction? trans = null;
+            var paso = "Q00";
+
+            try
+            {
+                conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                trans = conn.BeginTransaction();
+
+                paso = "Q01";
+                await ValidateRouteAsync(conn, trans, idRuta, rutaNormalizada);
+
+                paso = "Q02";
+                var inicio = new InicioTareasWorkflow
+                {
+                    Rutas_Workflow_id_Ruta = idRuta,
+                    Fecha_Ini_Workflow = fechaIni,
+                    Flag_sistema = 1,
+                    id_dat_ext = 0
+                };
+
+                var lastInsertId = await InsertInicioTareaAsync(conn, trans, inicio);
+
+                paso = "Q03";
+                await InsertDatosAdicionalesAsync(
+                    conn,
+                    trans,
+                    nombreTablaDinamica,
+                    lastInsertId,
+                    idGabinete,
+                    idImagen,
+                    idFlujoTrabajo,
+                    estadoModuloRadicado,
+                    relaciones);
+
+                paso = "Q04";
+                var estado = new EstadosTareaWorkflow
+                {
+                    Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta = idRuta,
+                    Inicio_Tareas_Workflow_id_Tarea = lastInsertId,
+                    Id_Actividad = idActividadWorkflow,
+                    FECHA_INICIO = fechaIni,
+                    ESTADO_PRIORIDAD = 0,
+                    ESTADO_TAREA = 0,
+                    Id_Usuario = idUsuarioWorkflow,
+                    ID_FLUJO_TRABAJO = idFlujoTrabajo,
+                    ID_ACTIVIDAD_FLUJO_TRABAJO = idActiovidadFujoTrabajo,
+                    ID_USUARIO_WORKFLOW_FLUJO_TRABAJO = idUsuarioWorkflowFlujoTrabajo,
+                    ESTADO_RECUPERACION_FLUJO_TRABAJO = estadoRecuperacionFlujoTrabajo,
+                    ESTADO_ACTIVIDA_MODULO_RAD = estadoActividaModuloRad
+                };
+
+                await InsertEstadoAsync(conn, trans, estado);
+
+                trans.Commit();
+
+                return new AppResponses<RegistroTareaWorkflowResultDto>
+                {
+                    success = true,
+                    message = "OK",
+                    data = new RegistroTareaWorkflowResultDto
+                    {
+                        idTareaWorkflow = lastInsertId
+                    },
+                    errors = []
+                };
+            }
+            catch (Exception ex)
+            {
+                try { trans?.Rollback(); } catch { }
+
+                return new AppResponses<RegistroTareaWorkflowResultDto>
+                {
+                    success = false,
+                    message = $"RegistrarTareaWorkflowAsync fallo en {paso}",
+                    data = null,
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Type = "Exception",
+                            Field = paso,
+                            Message = ex.Message
+                        }
+                    ]
+                };
+            }
+            finally
+            {
+                trans?.Dispose();
+                conn?.Dispose();
+            }
+        }
+
+        private static async Task ValidateRouteAsync(IDbConnection conn, IDbTransaction trans, int idRuta, string nombreRuta)
+        {
+            const string sql = """
+                /*Q01*/
+                SELECT COUNT(1)
+                FROM rutas_workflow
+                WHERE id_Ruta = @idRuta
+                  AND Nombre_Ruta = @nombreRuta;
+                """;
+
+            var exists = await conn.ExecuteScalarAsync<int>(sql, new { idRuta, nombreRuta }, trans);
+            if (exists <= 0)
+            {
+                throw new InvalidOperationException("NombreRuta no valida contra rutas_workflow.");
+            }
+        }
+
+        private static async Task<long> InsertInicioTareaAsync(IDbConnection conn, IDbTransaction trans, InicioTareasWorkflow inicio)
+        {
+            const string sql = """
+                /*Q02*/
+                INSERT INTO INICIO_TAREAS_WORKFLOW
+                (
+                    Rutas_Workflow_id_Ruta,
+                    Fecha_Ini_Workflow,
+                    Flag_sistema,
+                    id_dat_ext
+                )
+                VALUES
+                (
+                    @Rutas_Workflow_id_Ruta,
+                    @Fecha_Ini_Workflow,
+                    @Flag_sistema,
+                    @id_dat_ext
+                );
+                SELECT LAST_INSERT_ID();
+                """;
+
+            return await conn.ExecuteScalarAsync<long>(sql, inicio, trans);
+        }
+
+        private static async Task InsertDatosAdicionalesAsync(
+            IDbConnection conn,
+            IDbTransaction trans,
+            string tableName,
+            long lastInsertId,
+            int idGabinete,
+            int? idImagen,
+            int idFlujoTrabajo,
+            int estadoModuloRadicado,
+            IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones)
+        {
+            var columnasTabla = await CargarColumnasTablaAsync(conn, trans, tableName);
+            var columnas = new List<string>();
+            var parametros = new DynamicParameters();
+
+            AddColumn(columnasTabla, columnas, parametros, "INICIO_TAREAS_WORKFLOW_ID_TARE", lastInsertId);
+            AddColumn(columnasTabla, columnas, parametros, "ID_GABINETE", idGabinete);
+            AddColumn(columnasTabla, columnas, parametros, "ID_IMAGEN", idImagen);
+            AddColumn(columnasTabla, columnas, parametros, "FLUJO_TRABAJO_WF", idFlujoTrabajo);
+            AddColumn(columnasTabla, columnas, parametros, "estado_modulo_radicado", estadoModuloRadicado);
+
+            foreach (var relacion in relaciones)
+            {
+                if (string.IsNullOrWhiteSpace(relacion.NombreCampoRuta))
+                {
+                    continue;
+                }
+
+                var nombreColumna = relacion.NombreCampoRuta.Trim();
+                if (!SafeRouteRegex.IsMatch(nombreColumna))
+                {
+                    throw new InvalidOperationException($"NombreCampoRuta invalido: {nombreColumna}");
+                }
+
+                if (!columnasTabla.Contains(nombreColumna))
+                {
+                    throw new InvalidOperationException($"Campo dinamico no existe en {tableName}: {nombreColumna}");
+                }
+
+                if (columnas.Any(c => string.Equals(c, nombreColumna, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                columnas.Add(nombreColumna);
+                parametros.Add(GetParameterName(nombreColumna), relacion.DatoCampoPlantilla);
+            }
+
+            if (columnas.Count == 0)
+            {
+                throw new InvalidOperationException($"No hay columnas validas para insertar en {tableName}");
+            }
+
+            var sql = $"""
+                /*Q03*/
+                INSERT INTO {tableName}
+                ({string.Join(", ", columnas)})
+                VALUES ({string.Join(", ", columnas.Select(GetParameterName))});
+                """;
+
+            await conn.ExecuteAsync(sql, parametros, trans);
+        }
+
+        private static async Task InsertEstadoAsync(IDbConnection conn, IDbTransaction trans, EstadosTareaWorkflow estado)
+        {
+            const string sql = """
+                /*Q04*/
+                INSERT INTO ESTADOS_TAREA_WORKFLOW
+                (
+                    Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta,
+                    Inicio_Tareas_Workflow_id_Tarea,
+                    Id_Actividad,
+                    FECHA_INICIO,
+                    ESTADO_PRIORIDAD,
+                    ESTADO_TAREA,
+                    Id_Usuario,
+                    ID_FLUJO_TRABAJO,
+                    ID_ACTIVIDAD_FLUJO_TRABAJO,
+                    ID_USUARIO_WORKFLOW_FLUJO_TRABAJO,
+                    ESTADO_RECUPERACION_FLUJO_TRABAJO,
+                    ESTADO_ACTIVIDA_MODULO_RAD
+                )
+                VALUES
+                (
+                    @Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta,
+                    @Inicio_Tareas_Workflow_id_Tarea,
+                    @Id_Actividad,
+                    @FECHA_INICIO,
+                    @ESTADO_PRIORIDAD,
+                    @ESTADO_TAREA,
+                    @Id_Usuario,
+                    @ID_FLUJO_TRABAJO,
+                    @ID_ACTIVIDAD_FLUJO_TRABAJO,
+                    @ID_USUARIO_WORKFLOW_FLUJO_TRABAJO,
+                    @ESTADO_RECUPERACION_FLUJO_TRABAJO,
+                    @ESTADO_ACTIVIDA_MODULO_RAD
+                );
+                """;
+
+            await conn.ExecuteAsync(sql, estado, trans);
+        }
+
+        private static async Task<HashSet<string>> CargarColumnasTablaAsync(IDbConnection conn, IDbTransaction trans, string tableName)
+        {
+            const string sql = """
+                SELECT COLUMN_NAME
+                FROM information_schema.columns
+                WHERE table_schema = DATABASE()
+                  AND table_name = @tableName;
+                """;
+
+            var columnas = await conn.QueryAsync<string>(sql, new { tableName }, trans);
+            return columnas
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static void AddColumn(
+            HashSet<string> columnasTabla,
+            List<string> columnas,
+            DynamicParameters parametros,
+            string columnName,
+            object? value)
+        {
+            if (!columnasTabla.Contains(columnName))
+            {
+                throw new InvalidOperationException($"CAMPO NO DEFINIDO EN PROMPT / no existe en tabla: {columnName}");
+            }
+
+            columnas.Add(columnName);
+            parametros.Add(GetParameterName(columnName), value);
+        }
+
+        private static string GetParameterName(string columnName) => "@" + Regex.Replace(columnName, "[^A-Za-z0-9_]", "_");
+
+        private static AppResponses<RegistroTareaWorkflowResultDto> Validation(string field, string message)
+        {
+            return new AppResponses<RegistroTareaWorkflowResultDto>
+            {
+                success = false,
+                message = message,
+                data = null,
+                errors =
+                [
+                    new AppError
+                    {
+                        Type = "Validation",
+                        Field = field,
+                        Message = message
+                    }
+                ]
+            };
+        }
+    }
+}
