@@ -243,6 +243,11 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     data = new RegistrarRadicacionEntranteResponseDto
                     {
                         ConsecutivoRadicado = consecutivoRadicadoTexto,
+                        ReturnRegistraRadicacion = new ReturnRegistraRadicacionDto
+                        {
+                            ConsecutivoRadicado = consecutivoRadicadoTexto,
+                            IdRadicado = idRadicadoPlantilla
+                        },
                         EstadoAsignacion = "Registrado",
                         Alertas = [],
                         MetadataOperativa = new Dictionary<string, object?>
@@ -252,7 +257,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                             ["idUsuarioGestion"] = idUsuarioGestion,
                             ["tipoModuloRadicacion"] = tipoModuloRadicacion,
                             ["moduloRegistro"] = moduloRegistro,
-                            ["q09Ejecutado"] = decision.EjecutaQ09
+                            ["q09Ejecutado"] = decision.EjecutaQ09,
+                            ["idRadicado"] = idRadicadoPlantilla
                         }
                     }
                 };
