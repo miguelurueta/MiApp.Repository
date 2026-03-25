@@ -1,5 +1,7 @@
 ﻿
+using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.General;
+using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Radicacion.PlantillaRadicado;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
@@ -11,6 +13,11 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
     {
         Task<AppResponse<List<RaRadEstadosModuloRadicacion>>>
             SolicitaListaEstadosModuloRadicacion(string defaultAlias);
+
+        Task<AppResponses<bool>> ActualizaEstadoModuloRadicacio(
+            string defaultDbAlias,
+            long idRegistroEstado,
+            int estado);
 
         Task<AppResponse<List<object>>>
             SolicitaListaRadicadosPendientes(
@@ -78,6 +85,85 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     ErrorMessage = ex.Message,
                     Data = new List<RaRadEstadosModuloRadicacion>(),
                     Meta = null
+                };
+            }
+        }
+
+        public async Task<AppResponses<bool>> ActualizaEstadoModuloRadicacio(
+            string defaultDbAlias,
+            long idRegistroEstado,
+            int estado)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(defaultDbAlias))
+                {
+                    return Validation("defaultDbAlias", "DefaultDbAlias requerido");
+                }
+
+                if (idRegistroEstado <= 0)
+                {
+                    return Validation("idRegistroEstado", "IdRegistroEstado requerido");
+                }
+
+                var opciones = new QueryOptions
+                {
+                    TableName = "ra_rad_estados_modulo_radicacion",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "id_estado_radicado", idRegistroEstado }
+                    },
+                    ReglasValidacionCampo = new Dictionary<string, object>
+                    {
+                        { "estado", estado }
+                    },
+                    CampoParameterRegla =
+                    [
+                        new CampoParameterRegla
+                        {
+                            Nombre = "estado",
+                            CampoTipo = new CampoTipo
+                            {
+                                Tipo = "int",
+                                EsUnico = false
+                            }
+                        }
+                    ]
+                };
+
+                var resultado = await _DaperCrudEngine
+                    .UpdateDynamicWithValidationAsync(opciones, nameof(ActualizaEstadoModuloRadicacio));
+
+                var actualizado = resultado.Data.FirstOrDefault();
+                var mensaje = resultado.Success
+                    ? (actualizado ? "YES" : "Sin resultados")
+                    : (string.IsNullOrWhiteSpace(resultado.ErrorMessage) ? "Error al actualizar estado del modulo de radicacion" : resultado.ErrorMessage);
+
+                return new AppResponses<bool>
+                {
+                    success = resultado.Success,
+                    message = mensaje,
+                    data = actualizado,
+                    errors = resultado.ValidationErrors?.Cast<object>().ToArray() ?? []
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponses<bool>
+                {
+                    success = false,
+                    message = "Error al actualizar estado del modulo de radicacion",
+                    data = false,
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Field = nameof(ActualizaEstadoModuloRadicacio),
+                            Message = ex.Message,
+                            Type = "Exception"
+                        }
+                    ]
                 };
             }
         }
@@ -162,6 +248,25 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     Meta = null
                 };
             }
+        }
+
+        private static AppResponses<bool> Validation(string field, string message)
+        {
+            return new AppResponses<bool>
+            {
+                success = false,
+                message = message,
+                data = false,
+                errors =
+                [
+                    new AppError
+                    {
+                        Field = field,
+                        Message = message,
+                        Type = "Validation"
+                    }
+                ]
+            };
         }
 
     }
