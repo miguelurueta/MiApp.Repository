@@ -17,7 +17,8 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         Task<AppResponses<bool>> ActualizaEstadoModuloRadicacio(
             string defaultDbAlias,
             long idRegistroEstado,
-            int estado);
+            int estado,
+            long idTareaWorkflow);
 
         Task<AppResponse<List<object>>>
             SolicitaListaRadicadosPendientes(
@@ -92,7 +93,8 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         public async Task<AppResponses<bool>> ActualizaEstadoModuloRadicacio(
             string defaultDbAlias,
             long idRegistroEstado,
-            int estado)
+            int estado,
+            long idTareaWorkflow)
         {
             try
             {
@@ -106,6 +108,11 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     return Validation("idRegistroEstado", "IdRegistroEstado requerido");
                 }
 
+                if (idTareaWorkflow <= 0)
+                {
+                    return Validation("idTareaWorkflow", "IdTareaWorkflow requerido");
+                }
+
                 var opciones = new QueryOptions
                 {
                     TableName = "ra_rad_estados_modulo_radicacion",
@@ -116,7 +123,8 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     },
                     ReglasValidacionCampo = new Dictionary<string, object>
                     {
-                        { "estado", estado }
+                        { "estado", estado },
+                        { "id_tarea_workflow", idTareaWorkflow }
                     },
                     CampoParameterRegla =
                     [
@@ -126,6 +134,15 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                             CampoTipo = new CampoTipo
                             {
                                 Tipo = "int",
+                                EsUnico = false
+                            }
+                        },
+                        new CampoParameterRegla
+                        {
+                            Nombre = "id_tarea_workflow",
+                            CampoTipo = new CampoTipo
+                            {
+                                Tipo = "bigint",
                                 EsUnico = false
                             }
                         }
