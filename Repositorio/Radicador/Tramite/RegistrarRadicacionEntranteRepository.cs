@@ -215,9 +215,10 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         moduloRegistro,
                         parametrosBackendResult.RemitDestInterno.Login_Usuario));
                 }
+                var idEstadoRadicado = 0;
                 if (decision.EjecutaQ08)
                 {
-                    await ExecuteQAsync("Q08", () => ExecuteQ08InsertEstadoInicialAsync(
+                    idEstadoRadicado = await ExecuteQWithResultAsync("Q08", () => ExecuteQ08InsertEstadoInicialAsync(
                         conn,
                         trans,
                         request,
@@ -246,7 +247,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         ReturnRegistraRadicacion = new ReturnRegistraRadicacionDto
                         {
                             ConsecutivoRadicado = consecutivoRadicadoTexto,
-                            IdRadicado = idRadicadoPlantilla
+                            IdRadicado = idRadicadoPlantilla,
+                            IdEstadoRadicado = idEstadoRadicado
                         },
                         EstadoAsignacion = "Registrado",
                         Alertas = [],
@@ -258,7 +260,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                             ["tipoModuloRadicacion"] = tipoModuloRadicacion,
                             ["moduloRegistro"] = moduloRegistro,
                             ["q09Ejecutado"] = decision.EjecutaQ09,
-                            ["idRadicado"] = idRadicadoPlantilla
+                            ["idRadicado"] = idRadicadoPlantilla,
+                            ["idEstadoRadicado"] = idEstadoRadicado
                         }
                     }
                 };
@@ -679,9 +682,12 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         /// <param name="idRadicadoPlantilla">The identifier of the radicado template to associate with the initial state record.</param>
         /// <param name="consecutivo">The consecutive number assigned to the radicado for this operation.</param>
         /// <param name="consecutivoRadicadoTexto">The textual representation of the radicado's consecutive number. Cannot be null.</param>
-        /// <returns>A task that represents the asynchronous insert operation.</returns>
+        /// <returns>
+        /// The identifier generated in <c>ra_rad_estados_modulo_radicacion</c> for the inserted initial state.
+        /// Returns <c>0</c> when Q08 is skipped because no compatible columns were resolved.
+        /// </returns>
         /// <exception cref="InvalidOperationException">Thrown if an error occurs while building or executing the insert statement.</exception>
-        private async Task ExecuteQ08InsertEstadoInicialAsync(
+        private async Task<int> ExecuteQ08InsertEstadoInicialAsync(
             IDbConnection conn,
             IDbTransaction trans,
             RegistrarRadicacionEntranteRequestDto request,
@@ -716,7 +722,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
                 if (columnas.Count == 0)
                 {
-                    return;
+                    return 0;
                 }
 
                 var sql = $"""
@@ -725,9 +731,11 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         ({string.Join(", ", columnas)})
                     VALUES
                         ({string.Join(", ", columnas.Select(c => "@" + GetParamName(c)))});
+                    SELECT LAST_INSERT_ID();
                     """;
 
-                await conn.ExecuteAsync(sql, parametros, trans);
+                var idEstadoRadicado = await conn.ExecuteScalarAsync<int?>(sql, parametros, trans);
+                return idEstadoRadicado ?? 0;
             }
             catch (Exception ex)
             {
