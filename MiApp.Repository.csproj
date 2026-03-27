@@ -19,7 +19,6 @@
     <ProjectReference Include="..\DocuArchiCore.Abstractions\DocuArchiCore.Abstractions.csproj" />
     <ProjectReference Include="..\MiApp.Models\MiApp.Models.csproj" />
     <ProjectReference Include="..\MiApp.DTOs\MiApp.DTOs.csproj" />
-     <PackageReference Include="Dapper" Version="2.1.35" />    
   </ItemGroup>
 
   <ItemGroup>
