@@ -5,7 +5,7 @@ using MiApp.DTOs.DTOs.Workflow.BandejaCorrespondencia;
 using MiApp.Repository.DataAccess;
 using Microsoft.Extensions.Logging;
 
-namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
+namespace MiApp.Repository.Repositorio.Workflow.BandejaCorrespondencia
 {
     /// <summary>
     /// Repository que resuelve la metadata dinamica de columnas configuradas para una ruta workflow.

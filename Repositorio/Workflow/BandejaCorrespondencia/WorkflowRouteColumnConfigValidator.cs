@@ -1,7 +1,7 @@
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Workflow.BandejaCorrespondencia;
 
-namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
+namespace MiApp.Repository.Repositorio.Workflow.BandejaCorrespondencia
 {
     /// <summary>
     /// Valida los parametros de entrada requeridos para consultar columnas dinamicas por ruta workflow.
