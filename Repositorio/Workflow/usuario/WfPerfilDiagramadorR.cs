@@ -70,16 +70,29 @@ namespace MiApp.Repository.Repositorio.Workflow.Usuario
                             "")
                     };
                 }
-                else
+
+                return new AppResponse<WfPerfilDiagramador>
                 {
-                    return new AppResponse<WfPerfilDiagramador>
+                    Success = true,
+                    Message = "Sin resultados",
+                    ErrorMessage = "YES",
+                    Data = new WfPerfilDiagramador
                     {
-                        Success = false,
-                        Message = "No se encontró el perfil Workflow diagramador.",
-                        ErrorMessage = "No data found",
-                        Data = null
-                    };
-                }
+                        usuario_workflow_idU_suario = idUsuarioWorkflow,
+                        IMPORTADOR_RUTA = 0,
+                        CREA_FLUJO_TRABAJO = 0,
+                        AGREGA_ACTIVIDAD = 0,
+                        CONECTA_ACTIVIDAD = 0,
+                        ELIMINA_ACTIVIDAD = 0,
+                        ELIMINA_CONECTOR = 0,
+                        DIAGRAMADOR = 0,
+                        MIGRACION = 0
+                    },
+                    Meta = AppMetaBuilder.Build(
+                        resultadoD, 1, 1,
+                        "WfPerfilDiagramadorR.AsignaPermisosPerfilUsuarioWorkflow",
+                        "")
+                };
             }
             catch (Exception ex)
             {
