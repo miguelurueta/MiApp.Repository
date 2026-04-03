@@ -1308,9 +1308,11 @@ namespace MiApp.Repository.DataAccess
                     return retBuild;
                 }
 
-                var columnList = _Option.Columns != null && _Option.Columns.Any()
-                    ? string.Join(", ", _Option.Columns.Select(c => Sanitize(c)))
-                    : "*";
+                var columnList = !string.IsNullOrWhiteSpace(_Option.RawSelect)
+                    ? _Option.RawSelect
+                    : _Option.Columns != null && _Option.Columns.Any()
+                        ? string.Join(", ", _Option.Columns.Select(c => Sanitize(c)))
+                        : "*";
 
                 var sql = $"SELECT {columnList} FROM {Sanitize(_Option.TableName)}";
 
@@ -1579,6 +1581,7 @@ namespace MiApp.Repository.DataAccess
         public int? Limit { get; set; }
         public int? Offset { get; set; }
         public List<string> Columns { get; set; } = new List<string>();
+        public string RawSelect { get; set; } = string.Empty;
         public List<string> Joins { get; set; } = new List<string>();
         public string SubQuery { get; set; } = string.Empty;
         public List<string> GroupBy { get; set; } = new List<string>();
