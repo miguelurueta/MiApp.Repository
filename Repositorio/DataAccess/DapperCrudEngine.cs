@@ -1308,9 +1308,11 @@ namespace MiApp.Repository.DataAccess
                     return retBuild;
                 }
 
-                var columnList = _Option.Columns != null && _Option.Columns.Any()
-                    ? string.Join(", ", _Option.Columns.Select(c => Sanitize(c)))
-                    : "*";
+                var columnList = !string.IsNullOrWhiteSpace(_Option.RawSelect)
+                    ? _Option.RawSelect.Trim()
+                    : _Option.Columns != null && _Option.Columns.Any()
+                        ? string.Join(", ", _Option.Columns.Select(c => Sanitize(c)))
+                        : "*";
 
                 var sql = $"SELECT {columnList} FROM {Sanitize(_Option.TableName)}";
 
@@ -1453,7 +1455,16 @@ namespace MiApp.Repository.DataAccess
                     switch (ProviderBD.ToLower())
                     {
                         case "sqlserver":
-                            sql = sql.Replace($"SELECT {columnList}", $"SELECT TOP {_Option.Limit.Value} {columnList}");
+                            if (columnList.StartsWith("DISTINCT ", StringComparison.OrdinalIgnoreCase))
+                            {
+                                sql = sql.Replace(
+                                    $"SELECT {columnList}",
+                                    $"SELECT DISTINCT TOP {_Option.Limit.Value} {columnList["DISTINCT ".Length..]}");
+                            }
+                            else
+                            {
+                                sql = sql.Replace($"SELECT {columnList}", $"SELECT TOP {_Option.Limit.Value} {columnList}");
+                            }
                             break;
                         case "mysql":
                         case "postgresql":
@@ -1579,6 +1590,7 @@ namespace MiApp.Repository.DataAccess
         public int? Limit { get; set; }
         public int? Offset { get; set; }
         public List<string> Columns { get; set; } = new List<string>();
+        public string RawSelect { get; set; } = string.Empty;
         public List<string> Joins { get; set; } = new List<string>();
         public string SubQuery { get; set; } = string.Empty;
         public List<string> GroupBy { get; set; } = new List<string>();
