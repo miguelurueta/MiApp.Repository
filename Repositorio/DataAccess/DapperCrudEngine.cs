@@ -1309,7 +1309,7 @@ namespace MiApp.Repository.DataAccess
                 }
 
                 var columnList = !string.IsNullOrWhiteSpace(_Option.RawSelect)
-                    ? _Option.RawSelect
+                    ? _Option.RawSelect.Trim()
                     : _Option.Columns != null && _Option.Columns.Any()
                         ? string.Join(", ", _Option.Columns.Select(c => Sanitize(c)))
                         : "*";
@@ -1455,7 +1455,16 @@ namespace MiApp.Repository.DataAccess
                     switch (ProviderBD.ToLower())
                     {
                         case "sqlserver":
-                            sql = sql.Replace($"SELECT {columnList}", $"SELECT TOP {_Option.Limit.Value} {columnList}");
+                            if (columnList.StartsWith("DISTINCT ", StringComparison.OrdinalIgnoreCase))
+                            {
+                                sql = sql.Replace(
+                                    $"SELECT {columnList}",
+                                    $"SELECT DISTINCT TOP {_Option.Limit.Value} {columnList["DISTINCT ".Length..]}");
+                            }
+                            else
+                            {
+                                sql = sql.Replace($"SELECT {columnList}", $"SELECT TOP {_Option.Limit.Value} {columnList}");
+                            }
                             break;
                         case "mysql":
                         case "postgresql":
