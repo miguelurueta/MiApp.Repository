@@ -1,42 +1,48 @@
-﻿using MiApp.DTOs.DTOs.Errors;
+﻿using Dapper;
+using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.GestorDocumental.Editor;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.GestorDocumental.Editor;
 using MiApp.Repository.DataAccess;
+using MiApp.Repository.Repositorio.DataAccess;
+using System;
+using System.Data;
+using System.Threading.Tasks;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
 {
     public interface IGuardaEditorDocumentRepository
     {
-        Task<AppResponses<RaEditorDocument?>> GuardaEditorDocumentAsync(GuardaEditorDocumentRequestDto request, string defaultDbAlias);
+        Task<AppResponses<RaEditorDocument?>> GuardaEditorDocumentAsync(GuardaEditorDocumentRequestDto request, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null);
     }
 
     public sealed class GuardaEditorDocumentRepository : IGuardaEditorDocumentRepository
     {
         private readonly IDapperCrudEngine _dapperCrudEngine;
+        private readonly IDbConnectionFactory _dbConnectionFactory;
 
-        public GuardaEditorDocumentRepository(IDapperCrudEngine dapperCrudEngine)
+        public GuardaEditorDocumentRepository(IDapperCrudEngine dapperCrudEngine, IDbConnectionFactory dbConnectionFactory)
         {
             _dapperCrudEngine = dapperCrudEngine;
+            _dbConnectionFactory = dbConnectionFactory;
         }
 
-        public async Task<AppResponses<RaEditorDocument?>> GuardaEditorDocumentAsync(GuardaEditorDocumentRequestDto request, string defaultDbAlias)
+        public async Task<AppResponses<RaEditorDocument?>> GuardaEditorDocumentAsync(GuardaEditorDocumentRequestDto request, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null)
         {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias)) return Validation("defaultDbAlias", "DefaultDbAlias requerido");
+            if (request == null) return Validation("request", "Request requerido");
+            if (string.IsNullOrWhiteSpace(request.DocumentHtml)) return Validation("documentHtml", "DocumentHtml requerido");
+
+            bool isExternalConn = conn != null;
+            IDbConnection? localConn = isExternalConn ? conn : null;
+            IDbTransaction? localTrans = isExternalConn ? trans : null;
+
             try
             {
-                if (string.IsNullOrWhiteSpace(defaultDbAlias))
+                if (!isExternalConn)
                 {
-                    return Validation("defaultDbAlias", "DefaultDbAlias requerido");
-                }
-
-                if (request == null)
-                {
-                    return Validation("request", "Request requerido");
-                }
-
-                if (string.IsNullOrWhiteSpace(request.DocumentHtml))
-                {
-                    return Validation("documentHtml", "DocumentHtml requerido");
+                    localConn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                    localTrans = localConn.BeginTransaction();
                 }
 
                 var now = DateTime.UtcNow;
@@ -55,172 +61,104 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
                     UpdatedAt = now
                 };
 
-                var tableOptions = new QueryOptions
+                long documentId;
+                if (entity.DocumentId > 0)
                 {
-                    TableName = "ra_editor_documents",
-                    DefaultAlias = defaultDbAlias.Trim(),
-                    EnableAudit = true
-                };
+                    const string sqlUpdate = @"
+UPDATE ra_editor_documents
+SET
+  template_id = @TemplateId,
+  template_version = @TemplateVersion,
+  document_title = @DocumentTitle,
+  document_html = @DocumentHtml,
+  status_code = @StatusCode,
+  updated_by = @UpdatedBy,
+  updated_at = @UpdatedAt
+WHERE document_id = @DocumentId;";
 
-                if (request.DocumentId.HasValue && request.DocumentId.Value > 0)
+                    await localConn!.ExecuteAsync(sqlUpdate, entity, localTrans);
+                    documentId = entity.DocumentId;
+                }
+                else
                 {
-                    var exists = await TryGetByIdAsync(request.DocumentId.Value, defaultDbAlias.Trim());
-                    if (!exists.success || exists.data == null)
-                    {
-                        return new AppResponses<RaEditorDocument?>
-                        {
-                            success = false,
-                            message = "Documento no encontrado",
-                            data = null,
-                            errors =
-                            [
-                                new AppError
-                                {
-                                    Type = "Validation",
-                                    Field = "documentId",
-                                    Message = "Documento no encontrado"
-                                }
-                            ]
-                        };
-                    }
+                    const string sqlInsert = @"
+INSERT INTO ra_editor_documents
+(
+  template_id,
+  template_version,
+  document_title,
+  format_code,
+  document_html,
+  status_code,
+  created_by,
+  updated_by,
+  created_at,
+  updated_at
+)
+VALUES
+(
+  @TemplateId,
+  @TemplateVersion,
+  @DocumentTitle,
+  @FormatCode,
+  @DocumentHtml,
+  @StatusCode,
+  @CreatedBy,
+  @UpdatedBy,
+  @CreatedAt,
+  @UpdatedAt
+);
+SELECT LAST_INSERT_ID();";
 
-                    var updateOptions = new QueryOptions
-                    {
-                        TableName = "ra_editor_documents",
-                        Filters = new Dictionary<string, object>
-                        {
-                            ["DocumentId"] = request.DocumentId.Value
-                        },
-                        DefaultAlias = defaultDbAlias.Trim(),
-                        EnableAudit = true
-                    };
-
-                    var updateResult = await _dapperCrudEngine.UpdateAsync(updateOptions, entity, "GuardaEditorDocumentRepository");
-                    if (updateResult == null || !updateResult.Success)
-                    {
-                        return Error("Error actualizando documento", updateResult?.Message ?? "Sin respuesta de base de datos");
-                    }
-
-                    return await TryGetByIdAsync(request.DocumentId.Value, defaultDbAlias.Trim());
+                    documentId = await localConn!.ExecuteScalarAsync<long>(sqlInsert, entity, localTrans);
                 }
 
-                var insertResult = await _dapperCrudEngine.InsertAsync(tableOptions, entity, "GuardaEditorDocumentRepository", true);
-                if (insertResult == null || !insertResult.Success)
-                {
-                    return Error("Error creando documento", insertResult?.Message ?? "Sin respuesta de base de datos");
-                }
-
-                var newId = insertResult.Data?.FirstOrDefault() ?? 0;
-                if (newId <= 0)
-                {
-                    return Error("Error creando documento", "No se obtuvo DocumentId");
-                }
-
-                return await TryGetByIdAsync(newId, defaultDbAlias.Trim());
+                if (!isExternalConn) localTrans!.Commit();
+                return await TryGetByIdAsync(documentId, defaultDbAlias.Trim(), localConn, localTrans);
             }
             catch (Exception ex)
             {
-                return new AppResponses<RaEditorDocument?>
+                if (!isExternalConn) try { localTrans?.Rollback(); } catch { }
+                return Error("Inconsistencia al guardar documento", ex.Message);
+            }
+            finally
+            {
+                if (!isExternalConn)
                 {
-                    success = false,
-                    message = "Inconsistencia general al guardar documento " + ex.Message,
-                    data = null,
-                    errors =
-                    [
-                        new AppError
-                        {
-                            Type = "Exception",
-                            Field = "defaultDbAlias",
-                            Message = ex.Message
-                        }
-                    ]
-                };
+                    localTrans?.Dispose();
+                    localConn?.Dispose();
+                }
             }
         }
 
-        private async Task<AppResponses<RaEditorDocument?>> TryGetByIdAsync(long documentId, string defaultDbAlias)
+        private async Task<AppResponses<RaEditorDocument?>> TryGetByIdAsync(long documentId, string defaultDbAlias, IDbConnection? conn, IDbTransaction? trans)
         {
-            try
-            {
-                var options = new QueryOptions
-                {
-                    TableName = "ra_editor_documents",
-                    Filters = new Dictionary<string, object>
-                    {
-                        ["DocumentId"] = documentId
-                    },
-                    Limit = 1,
-                    DefaultAlias = defaultDbAlias
-                };
-
-                var queryResult = await _dapperCrudEngine.GetAllAsync<RaEditorDocument>(options);
-                if (queryResult == null || !queryResult.Success)
-                {
-                    return Error("Error consultando documento", queryResult?.Message ?? "Sin respuesta de base de datos");
-                }
-
-                var doc = queryResult.Data?.FirstOrDefault();
-                if (doc == null)
-                {
-                    return new AppResponses<RaEditorDocument?>
-                    {
-                        success = false,
-                        message = "Documento no encontrado",
-                        data = null,
-                        errors = []
-                    };
-                }
-
-                return new AppResponses<RaEditorDocument?>
-                {
-                    success = true,
-                    message = "YES",
-                    data = doc,
-                    errors = []
-                };
-            }
-            catch (Exception ex)
-            {
-                return Error("Error consultando documento", ex.Message);
-            }
+            const string sql = "SELECT * FROM ra_editor_documents WHERE document_id = @documentId LIMIT 1";
+            var doc = await conn!.QueryFirstOrDefaultAsync<RaEditorDocument>(sql, new { documentId }, trans);
+            if (doc == null) return Error("Documento no encontrado", "ID: " + documentId);
+            return new AppResponses<RaEditorDocument?> { success = true, message = "YES", data = doc };
         }
 
         private static AppResponses<RaEditorDocument?> Validation(string field, string message)
-        {
-            return new AppResponses<RaEditorDocument?>
+            => new AppResponses<RaEditorDocument?>
             {
                 success = false,
                 message = message,
-                data = null,
-                errors =
-                [
-                    new AppError
-                    {
-                        Type = "Validation",
-                        Field = field,
-                        Message = message
-                    }
-                ]
+                errors = new object[]
+                {
+                    new AppError { Type = "Validation", Field = field, Message = message }
+                }
             };
-        }
 
         private static AppResponses<RaEditorDocument?> Error(string message, string detail)
-        {
-            return new AppResponses<RaEditorDocument?>
+            => new AppResponses<RaEditorDocument?>
             {
                 success = false,
                 message = message + ": " + detail,
-                data = null,
-                errors =
-                [
-                    new AppError
-                    {
-                        Type = "Solicitud",
-                        Field = "defaultDbAlias",
-                        Message = detail
-                    }
-                ]
+                errors = new object[]
+                {
+                    new AppError { Type = "Error", Field = "System", Message = detail }
+                }
             };
-        }
     }
 }
