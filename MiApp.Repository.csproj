@@ -29,10 +29,10 @@
     <Compile Include="..\MiApp.Services\Service\Radicacion\Tramite\RegistroRadicacionPolicyService.cs" Link="Repositorio\Radicador\Tramite\RegistroRadicacionPolicyService.cs" />
     <Compile Include="..\MiApp.Services\Service\Radicacion\Tramite\RegistroSolicitudRespuestaBuilder.cs" Link="Repositorio\Radicador\Tramite\RegistroSolicitudRespuestaBuilder.cs" />
   </ItemGroup>
-
-  <ItemGroup>
+<ItemGroup>
     <Folder Include="Repositorio\GestionCorrespondencia\InicioCorrespondencia\" />
     <Folder Include="Repositorio\Workflow\RutaTrabajo\" />
   </ItemGroup>
 
 </Project>
+

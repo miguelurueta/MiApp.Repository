@@ -33,7 +33,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
                     return Validation("entity", "Entity requerida");
                 }
 
-                if (entity.ImageBytes == null || entity.ImageBytes.Length == 0)
+                if (entity.ImageBytes == null || entity.
+                    ImageBytes.Length == 0)
                 {
                     return Validation("file", "Archivo requerido");
                 }
