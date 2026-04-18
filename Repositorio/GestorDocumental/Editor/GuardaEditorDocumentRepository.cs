@@ -3,7 +3,6 @@ using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.GestorDocumental.Editor;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.GestorDocumental.Editor;
-using MiApp.Repository.DataAccess;
 using MiApp.Repository.Repositorio.DataAccess;
 using System;
 using System.Data;
@@ -18,12 +17,10 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
 
     public sealed class GuardaEditorDocumentRepository : IGuardaEditorDocumentRepository
     {
-        private readonly IDapperCrudEngine _dapperCrudEngine;
         private readonly IDbConnectionFactory _dbConnectionFactory;
 
-        public GuardaEditorDocumentRepository(IDapperCrudEngine dapperCrudEngine, IDbConnectionFactory dbConnectionFactory)
+        public GuardaEditorDocumentRepository(IDbConnectionFactory dbConnectionFactory)
         {
-            _dapperCrudEngine = dapperCrudEngine;
             _dbConnectionFactory = dbConnectionFactory;
         }
 
@@ -46,6 +43,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
                 }
 
                 var now = DateTime.UtcNow;
+
                 var entity = new RaEditorDocument
                 {
                     DocumentId = request.DocumentId.GetValueOrDefault(0),
@@ -57,43 +55,51 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
                     StatusCode = string.IsNullOrWhiteSpace(request.StatusCode) ? "saved" : request.StatusCode.Trim(),
                     CreatedBy = request.CreatedBy,
                     UpdatedBy = string.IsNullOrWhiteSpace(request.UpdatedBy) ? request.CreatedBy : request.UpdatedBy,
-                    CreatedAt = now,
                     UpdatedAt = now
                 };
 
                 long documentId;
+
                 if (entity.DocumentId > 0)
                 {
                     const string sqlUpdate = @"
 UPDATE ra_editor_documents
 SET
-  template_id = @TemplateId,
-  template_version = @TemplateVersion,
-  document_title = @DocumentTitle,
-  document_html = @DocumentHtml,
-  status_code = @StatusCode,
-  updated_by = @UpdatedBy,
-  updated_at = @UpdatedAt
-WHERE document_id = @DocumentId;";
+  TemplateId = @TemplateId,
+  TemplateVersion = @TemplateVersion,
+  DocumentTitle = @DocumentTitle,
+  DocumentHtml = @DocumentHtml,
+  StatusCode = @StatusCode,
+  UpdatedBy = @UpdatedBy,
+  UpdatedAt = @UpdatedAt
+WHERE DocumentId = @DocumentId;";
 
-                    await localConn!.ExecuteAsync(sqlUpdate, entity, localTrans);
+                    var rows = await localConn!.ExecuteAsync(sqlUpdate, entity, localTrans);
+                    if (rows <= 0)
+                    {
+                        if (!isExternalConn) localTrans!.Rollback();
+                        return Error("Documento no existe para actualizar", "ID: " + entity.DocumentId);
+                    }
+
                     documentId = entity.DocumentId;
                 }
                 else
                 {
+                    entity.CreatedAt = now;
+
                     const string sqlInsert = @"
 INSERT INTO ra_editor_documents
 (
-  template_id,
-  template_version,
-  document_title,
-  format_code,
-  document_html,
-  status_code,
-  created_by,
-  updated_by,
-  created_at,
-  updated_at
+  TemplateId,
+  TemplateVersion,
+  DocumentTitle,
+  FormatCode,
+  DocumentHtml,
+  StatusCode,
+  CreatedBy,
+  UpdatedBy,
+  CreatedAt,
+  UpdatedAt
 )
 VALUES
 (
@@ -113,8 +119,15 @@ SELECT LAST_INSERT_ID();";
                     documentId = await localConn!.ExecuteScalarAsync<long>(sqlInsert, entity, localTrans);
                 }
 
+                var fetched = await TryGetByIdAsync(documentId, localConn!, localTrans!);
+                if (!fetched.success || fetched.data == null)
+                {
+                    if (!isExternalConn) localTrans!.Rollback();
+                    return fetched;
+                }
+
                 if (!isExternalConn) localTrans!.Commit();
-                return await TryGetByIdAsync(documentId, defaultDbAlias.Trim(), localConn, localTrans);
+                return fetched;
             }
             catch (Exception ex)
             {
@@ -131,12 +144,29 @@ SELECT LAST_INSERT_ID();";
             }
         }
 
-        private async Task<AppResponses<RaEditorDocument?>> TryGetByIdAsync(long documentId, string defaultDbAlias, IDbConnection? conn, IDbTransaction? trans)
+        private static async Task<AppResponses<RaEditorDocument?>> TryGetByIdAsync(long documentId, IDbConnection conn, IDbTransaction trans)
         {
-            const string sql = "SELECT * FROM ra_editor_documents WHERE document_id = @documentId LIMIT 1";
-            var doc = await conn!.QueryFirstOrDefaultAsync<RaEditorDocument>(sql, new { documentId }, trans);
+            const string sql = @"
+SELECT
+  DocumentId,
+  TemplateId,
+  TemplateVersion,
+  DocumentTitle,
+  FormatCode,
+  DocumentHtml,
+  StatusCode,
+  CreatedBy,
+  UpdatedBy,
+  CreatedAt,
+  UpdatedAt
+FROM ra_editor_documents
+WHERE DocumentId = @documentId
+LIMIT 1;";
+
+            var doc = await conn.QueryFirstOrDefaultAsync<RaEditorDocument>(sql, new { documentId }, trans);
             if (doc == null) return Error("Documento no encontrado", "ID: " + documentId);
-            return new AppResponses<RaEditorDocument?> { success = true, message = "YES", data = doc };
+
+            return new AppResponses<RaEditorDocument?> { success = true, message = "YES", data = doc, errors = [] };
         }
 
         private static AppResponses<RaEditorDocument?> Validation(string field, string message)
@@ -144,21 +174,23 @@ SELECT LAST_INSERT_ID();";
             {
                 success = false,
                 message = message,
-                errors = new object[]
-                {
+                data = null,
+                errors =
+                [
                     new AppError { Type = "Validation", Field = field, Message = message }
-                }
+                ]
             };
 
         private static AppResponses<RaEditorDocument?> Error(string message, string detail)
             => new AppResponses<RaEditorDocument?>
             {
                 success = false,
-                message = message + ": " + detail,
-                errors = new object[]
-                {
+                message = message,
+                data = null,
+                errors =
+                [
                     new AppError { Type = "Error", Field = "System", Message = detail }
-                }
+                ]
             };
     }
 }
