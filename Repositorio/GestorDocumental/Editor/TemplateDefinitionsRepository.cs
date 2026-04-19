@@ -16,8 +16,10 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
     {
         Task<AppResponses<TemplateDefinitionDto?>> CreateDefinitionAsync(CreateTemplateDefinitionDto request, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null);
         Task<AppResponses<TemplateVersionDto?>> CreateVersionAsync(long templateDefinitionId, CreateTemplateVersionDto request, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null);
+        Task<AppResponses<TemplateDefinitionDto?>> GetDefinitionByIdAsync(long templateDefinitionId, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null);
         Task<AppResponses<TemplateDefinitionDto?>> GetDefinitionByCodeAsync(string templateCode, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null);
         Task<AppResponses<IReadOnlyCollection<TemplateVersionDto>>> GetVersionsByCodeAsync(string templateCode, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null);
+        Task<AppResponses<IReadOnlyCollection<TemplateVersionDto>>> GetVersionsByDefinitionIdAsync(long templateDefinitionId, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null);
     }
 
     public sealed class TemplateDefinitionsRepository : ITemplateDefinitionsRepository
@@ -289,6 +291,51 @@ LIMIT 1;";
             }
         }
 
+        public async Task<AppResponses<TemplateDefinitionDto?>> GetDefinitionByIdAsync(long templateDefinitionId, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias)) return ValidationDefinition("defaultDbAlias", "DefaultDbAlias requerido");
+            if (templateDefinitionId <= 0) return ValidationDefinition("templateDefinitionId", "TemplateDefinitionId requerido");
+
+            bool isExternalConn = conn != null;
+            IDbConnection? localConn = isExternalConn ? conn : null;
+
+            try
+            {
+                if (!isExternalConn)
+                {
+                    localConn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                }
+
+                const string sql = @"
+SELECT
+  template_definition_id AS TemplateDefinitionId,
+  template_code AS TemplateCode,
+  template_name AS TemplateName,
+  module_name AS ModuleName,
+  description AS Description,
+  is_active AS IsActive,
+  created_by AS CreatedBy,
+  created_at AS CreatedAt
+FROM ra_editor_template_definitions
+WHERE template_definition_id = @id
+LIMIT 1;";
+
+                var def = await localConn!.QueryFirstOrDefaultAsync<TemplateDefinitionDto>(sql, new { id = templateDefinitionId }, trans);
+                return new AppResponses<TemplateDefinitionDto?> { success = true, message = def == null ? "Sin resultados" : "OK", data = def, errors = Array.Empty<object>() };
+            }
+            catch (Exception ex)
+            {
+                return ErrorDefinition("Error consultando plantilla", ex.Message);
+            }
+            finally
+            {
+                if (!isExternalConn)
+                {
+                    localConn?.Dispose();
+                }
+            }
+        }
+
         public async Task<AppResponses<IReadOnlyCollection<TemplateVersionDto>>> GetVersionsByCodeAsync(string templateCode, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null)
         {
             if (string.IsNullOrWhiteSpace(defaultDbAlias)) return new AppResponses<IReadOnlyCollection<TemplateVersionDto>> { success = false, message = "DefaultDbAlias requerido", data = Array.Empty<TemplateVersionDto>(), errors = [new AppError { Type = "Validation", Field = "defaultDbAlias", Message = "DefaultDbAlias requerido" }] };
@@ -330,6 +377,57 @@ ORDER BY v.version_number DESC, v.template_version_id DESC;";
                     message = "Error consultando versiones: " + ex.Message,
                     data = Array.Empty<TemplateVersionDto>(),
                     errors = [new AppError { Type = "Exception", Field = "templateCode", Message = ex.Message }]
+                };
+            }
+            finally
+            {
+                if (!isExternalConn)
+                {
+                    localConn?.Dispose();
+                }
+            }
+        }
+
+        public async Task<AppResponses<IReadOnlyCollection<TemplateVersionDto>>> GetVersionsByDefinitionIdAsync(long templateDefinitionId, string defaultDbAlias, IDbConnection? conn = null, IDbTransaction? trans = null)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias)) return new AppResponses<IReadOnlyCollection<TemplateVersionDto>> { success = false, message = "DefaultDbAlias requerido", data = Array.Empty<TemplateVersionDto>(), errors = [new AppError { Type = "Validation", Field = "defaultDbAlias", Message = "DefaultDbAlias requerido" }] };
+            if (templateDefinitionId <= 0) return new AppResponses<IReadOnlyCollection<TemplateVersionDto>> { success = false, message = "TemplateDefinitionId requerido", data = Array.Empty<TemplateVersionDto>(), errors = [new AppError { Type = "Validation", Field = "templateDefinitionId", Message = "TemplateDefinitionId requerido" }] };
+
+            bool isExternalConn = conn != null;
+            IDbConnection? localConn = isExternalConn ? conn : null;
+
+            try
+            {
+                if (!isExternalConn)
+                {
+                    localConn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                }
+
+                const string sql = @"
+SELECT
+  template_version_id AS TemplateVersionId,
+  template_definition_id AS TemplateDefinitionId,
+  version_number AS VersionNumber,
+  template_html AS TemplateHtml,
+  is_active AS IsActive,
+  is_published AS IsPublished,
+  created_by AS CreatedBy,
+  created_at AS CreatedAt
+FROM ra_editor_template_versions
+WHERE template_definition_id = @templateDefinitionId
+ORDER BY version_number DESC, template_version_id DESC;";
+
+                var rows = (await localConn!.QueryAsync<TemplateVersionDto>(sql, new { templateDefinitionId }, trans)).ToList();
+                return new AppResponses<IReadOnlyCollection<TemplateVersionDto>> { success = true, message = "OK", data = rows, errors = Array.Empty<object>() };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponses<IReadOnlyCollection<TemplateVersionDto>>
+                {
+                    success = false,
+                    message = "Error consultando versiones: " + ex.Message,
+                    data = Array.Empty<TemplateVersionDto>(),
+                    errors = [new AppError { Type = "Exception", Field = "templateDefinitionId", Message = ex.Message }]
                 };
             }
             finally
