@@ -1,7 +1,11 @@
-﻿using MiApp.DTOs.DTOs.Errors;
+﻿using System;
+using System.Data;
+using System.Linq;
+using Dapper;
+using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.GestionCorrespondencia;
-using MiApp.Repository.DataAccess;
+using MiApp.Repository.Repositorio.DataAccess;
 
 namespace MiApp.Repository.Repositorio.GestionCorrespondencia
 {
@@ -15,11 +19,11 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia
 
     public sealed class SolicitaEstructuraRespuestaIdTareaRepository : ISolicitaEstructuraRespuestaIdTareaRepository
     {
-        private readonly IDapperCrudEngine _dapperCrudEngine;
+        private readonly IDbConnectionFactory _dbConnectionFactory;
 
-        public SolicitaEstructuraRespuestaIdTareaRepository(IDapperCrudEngine dapperCrudEngine)
+        public SolicitaEstructuraRespuestaIdTareaRepository(IDbConnectionFactory dbConnectionFactory)
         {
-            _dapperCrudEngine = dapperCrudEngine;
+            _dbConnectionFactory = dbConnectionFactory;
         }
 
         public async Task<AppResponses<List<RaRespuestaRadicado>>> SolicitaEstructuraRespuestaIdTareaAsync(long idTareaWf, string defaultDbAlias)
@@ -36,37 +40,32 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia
                     return Validation("idTareaWf", "IdTareaWf requerido");
                 }
 
-                var queryOptions = new QueryOptions
-                {
-                    TableName = "ra_respuesta_radicado",
-                    Filters = new Dictionary<string, object>
-                    {
-                        ["ID_TAREA_WF"] = idTareaWf
-                    },
-                    DefaultAlias = defaultDbAlias.Trim()
-                };
+                const string sql = @"
+SELECT
+    rr.ID_RESPUESTA_RADICADO AS IdRespuestaRadicado,
+    rr.ID_REMIT_DEST_INT AS IdRemitDestInt,
+    rr.ID_AREA AS IdArea,
+    rr.RADICADO AS Radicado,
+    rr.ID_RUTA_WF AS IdRutaWf,
+    rr.ID_TAREA_WF AS IdTareaWf,
+    rr.FECHA_REGISTRO AS FechaRegistro,
+    rr.FECHA_VENCE AS FechaVence,
+    rr.DESTINATARIO AS Destinatario,
+    rr.DIRECCION_DESTINATARIO AS DireccionDestinatario,
+    rr.ASUNTO AS Asunto,
+    rr.AREA_RESPONSABLE AS AreaResponsable,
+    rr.CARGO_RESPONSABLE AS CargoResponsable,
+    rr.USUARIO_RESPONSABLE AS UsuarioResponsable,
+    rr.TIPO_RESPUESTA AS TipoRespuesta,
+    rr.TipoRadicado AS TipoRadicado,
+    rr.IdTipoRadicado AS IdTipoRadicado
+FROM ra_respuesta_radicado rr
+WHERE rr.ID_TAREA_WF = @idTareaWf
+";
 
-                var queryResult = await _dapperCrudEngine.GetAllAsync<RaRespuestaRadicado>(queryOptions);
-                if (queryResult == null || !queryResult.Success)
-                {
-                    return new AppResponses<List<RaRespuestaRadicado>>
-                    {
-                        success = false,
-                        message = "Error consultando ra_respuesta_radicado: " + (queryResult?.Message ?? "Sin respuesta de base de datos"),
-                        data = [],
-                        errors =
-                        [
-                            new AppError
-                            {
-                                Type = "Solicitud",
-                                Field = "defaultDbAlias",
-                                Message = queryResult?.Message ?? "Sin respuesta de base de datos"
-                            }
-                        ]
-                    };
-                }
+                using var conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                var rows = (await conn.QueryAsync<RaRespuestaRadicado>(sql, new { idTareaWf })).AsList();
 
-                var rows = queryResult.Data?.ToList() ?? [];
                 if (rows.Count == 0)
                 {
                     return new AppResponses<List<RaRespuestaRadicado>>
@@ -75,6 +74,27 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia
                         message = "Sin resultados",
                         data = [],
                         errors = []
+                    };
+                }
+
+                // Guardrail técnico: si la consulta retorna filas pero el mapeo dejó IdTareaWf vacío,
+                // evitar fallas silenciosas en flujos posteriores.
+                if (rows.Any(r => !r.IdTareaWf.HasValue || r.IdTareaWf.Value == 0))
+                {
+                    return new AppResponses<List<RaRespuestaRadicado>>
+                    {
+                        success = false,
+                        message = "Inconsistencia de mapeo (alias/DTO) al consultar ra_respuesta_radicado",
+                        data = [],
+                        errors =
+                        [
+                            new AppError
+                            {
+                                Type = "Mapping",
+                                Field = "IdTareaWf",
+                                Message = "La consulta retornó filas pero IdTareaWf llegó vacío. Verifique alias SQL y DTO/modelo."
+                            }
+                        ]
                     };
                 }
 
@@ -126,3 +146,4 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia
         }
     }
 }
+
