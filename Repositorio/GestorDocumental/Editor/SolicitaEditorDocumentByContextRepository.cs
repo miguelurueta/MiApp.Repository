@@ -19,6 +19,13 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
             string defaultDbAlias,
             IDbConnection? conn = null,
             IDbTransaction? trans = null);
+
+        Task<AppResponses<long>> CountActiveByContextAsync(
+            long contextDefinitionId,
+            long entityId,
+            string defaultDbAlias,
+            IDbConnection? conn = null,
+            IDbTransaction? trans = null);
     }
 
     public sealed class SolicitaEditorDocumentByContextRepository : ISolicitaEditorDocumentByContextRepository
@@ -173,6 +180,72 @@ ORDER BY i.image_id;";
             }
         }
 
+        public async Task<AppResponses<long>> CountActiveByContextAsync(
+            long contextDefinitionId,
+            long entityId,
+            string defaultDbAlias,
+            IDbConnection? conn = null,
+            IDbTransaction? trans = null)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias)) return ValidationCount("defaultDbAlias", "DefaultDbAlias requerido");
+            if (contextDefinitionId <= 0) return ValidationCount("contextDefinitionId", "ContextDefinitionId requerido");
+            if (entityId <= 0) return ValidationCount("entityId", "EntityId requerido");
+
+            bool isExternalConn = conn != null;
+            IDbConnection? localConn = isExternalConn ? conn : null;
+
+            try
+            {
+                if (!isExternalConn)
+                {
+                    localConn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                }
+
+                const string sql = @"
+SELECT COUNT(1)
+FROM ra_editor_document_context
+WHERE context_definition_id = @contextDefinitionId
+  AND entity_id = @entityId
+  AND is_active = 1;";
+
+                var count = await localConn!.ExecuteScalarAsync<long>(sql, new { contextDefinitionId, entityId }, trans);
+                return new AppResponses<long> { success = true, message = "OK", data = count, errors = Array.Empty<object>() };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponses<long>
+                {
+                    success = false,
+                    message = "Error contando documentos por contexto: " + ex.Message,
+                    data = 0,
+                    errors =
+                    [
+                        new AppError { Type = "Exception", Field = "contextDefinitionId", Message = ex.Message }
+                    ]
+                };
+            }
+            finally
+            {
+                if (!isExternalConn)
+                {
+                    localConn?.Dispose();
+                }
+            }
+        }
+
+        private static AppResponses<long> ValidationCount(string field, string message)
+        {
+            return new AppResponses<long>
+            {
+                success = false,
+                message = message,
+                data = 0,
+                errors =
+                [
+                    new AppError { Type = "Validation", Field = field, Message = message }
+                ]
+            };
+        }
         private static AppResponses<EditorDocumentDetailByContextResponseDto?> Validation(string field, string message)
         {
             return new AppResponses<EditorDocumentDetailByContextResponseDto?>
