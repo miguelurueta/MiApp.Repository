@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Data;
 using System.Linq;
 using Dapper;
@@ -6,7 +7,7 @@ using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.GestionCorrespondencia;
 using MiApp.Repository.Repositorio.DataAccess;
-
+using Microsoft.Extensions.Logging;
 namespace MiApp.Repository.Repositorio.GestionCorrespondencia
 {
     /// <summary>
@@ -19,12 +20,16 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia
 
     public sealed class SolicitaEstructuraRespuestaIdTareaRepository : ISolicitaEstructuraRespuestaIdTareaRepository
     {
-        private readonly IDbConnectionFactory _dbConnectionFactory;
+                private readonly ILogger<SolicitaEstructuraRespuestaIdTareaRepository> _logger;
+private readonly IDbConnectionFactory _dbConnectionFactory;
 
-        public SolicitaEstructuraRespuestaIdTareaRepository(IDbConnectionFactory dbConnectionFactory)
-        {
-            _dbConnectionFactory = dbConnectionFactory;
-        }
+        public SolicitaEstructuraRespuestaIdTareaRepository(
+    IDbConnectionFactory dbConnectionFactory,
+    ILogger<SolicitaEstructuraRespuestaIdTareaRepository> logger)
+{
+    _dbConnectionFactory = dbConnectionFactory;
+    _logger = logger;
+}
 
         public async Task<AppResponses<List<RaRespuestaRadicado>>> SolicitaEstructuraRespuestaIdTareaAsync(long idTareaWf, string defaultDbAlias)
         {
@@ -52,7 +57,8 @@ SELECT
     rr.FECHA_VENCE AS FechaVence,
     rr.DESTINATARIO AS Destinatario,
     rr.DIRECCION_DESTINATARIO AS DireccionDestinatario,
-    rr.ASUNTO AS Asunto,
+    rr.TRAMITE_DOCUMENTO AS TramiteDocumento,
+rr.ASUNTO AS Asunto,
     rr.AREA_RESPONSABLE AS AreaResponsable,
     rr.CARGO_RESPONSABLE AS CargoResponsable,
     rr.USUARIO_RESPONSABLE AS UsuarioResponsable,
@@ -64,7 +70,19 @@ WHERE rr.ID_TAREA_WF = @idTareaWf
 ";
 
                 using var conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                var sw = Stopwatch.StartNew();
+                var dbName = await conn.ExecuteScalarAsync<string>("SELECT DATABASE()");
                 var rows = (await conn.QueryAsync<RaRespuestaRadicado>(sql, new { idTareaWf })).AsList();
+                sw.Stop();
+
+                _logger.LogInformation(
+                    "SolicitaEstructuraRespuestaIdTarea: idTareaWf={IdTareaWf} alias={Alias} db={Db} rows={Rows} ms={Ms}",
+                    idTareaWf,
+                    defaultDbAlias.Trim(),
+                    dbName,
+                    rows.Count,
+                    sw.ElapsedMilliseconds
+                );
 
                 if (rows.Count == 0)
                 {
@@ -73,6 +91,7 @@ WHERE rr.ID_TAREA_WF = @idTareaWf
                         success = true,
                         message = "Sin resultados",
                         data = [],
+                        meta = new AppMeta { Status = "empty" },
                         errors = []
                     };
                 }
@@ -103,6 +122,7 @@ WHERE rr.ID_TAREA_WF = @idTareaWf
                     success = true,
                     message = "YES",
                     data = rows,
+                    meta = new AppMeta { Status = "success" },
                     errors = []
                 };
             }
@@ -146,4 +166,5 @@ WHERE rr.ID_TAREA_WF = @idTareaWf
         }
     }
 }
+
 
