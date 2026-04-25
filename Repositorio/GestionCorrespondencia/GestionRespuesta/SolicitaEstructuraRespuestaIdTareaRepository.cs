@@ -8,7 +8,7 @@ using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.GestionCorrespondencia;
 using MiApp.Repository.Repositorio.DataAccess;
 using Microsoft.Extensions.Logging;
-namespace MiApp.Repository.Repositorio.GestionCorrespondencia
+namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta
 {
     /// <summary>
     /// Repository para consultar ra_respuesta_radicado filtrando por ID_TAREA_WF.
@@ -166,5 +166,6 @@ WHERE rr.ID_TAREA_WF = @idTareaWf
         }
     }
 }
+
 
 
