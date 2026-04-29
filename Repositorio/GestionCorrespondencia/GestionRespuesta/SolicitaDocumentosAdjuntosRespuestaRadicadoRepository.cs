@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using Dapper;
 using MiApp.DTOs.DTOs.GestionCorrespondencia.GestionRespuesta;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
+using MiApp.Repository.DataAccess;
 using MiApp.Repository.Repositorio.DataAccess;
 using Microsoft.Extensions.Logging;
 
@@ -10,23 +10,23 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta
 {
     public interface ISolicitaDocumentosAdjuntosRespuestaRadicadoRepository
     {
-        Task<AppResponses<List<DocumentoAdjuntoRespuestaRadicadoDto>>> SolicitaDocumentosAdjuntosRespuestaRadicadoAsync(long idTareaWf, string defaultDbAlias);
+        Task<AppResponses<List<DocumentoAdjuntoRespuestaRadicadoDto>>> SolicitaDocumentosAdjuntosRespuestaRadicadoAsync(long idRespuestaRadicado, string defaultDbAlias);
     }
 
     public sealed class SolicitaDocumentosAdjuntosRespuestaRadicadoRepository : ISolicitaDocumentosAdjuntosRespuestaRadicadoRepository
     {
-        private readonly IDbConnectionFactory _dbConnectionFactory;
+        private readonly IDapperCrudEngine _crudEngine;
         private readonly ILogger<SolicitaDocumentosAdjuntosRespuestaRadicadoRepository> _logger;
 
         public SolicitaDocumentosAdjuntosRespuestaRadicadoRepository(
-            IDbConnectionFactory dbConnectionFactory,
+            IDapperCrudEngine crudEngine,
             ILogger<SolicitaDocumentosAdjuntosRespuestaRadicadoRepository> logger)
         {
-            _dbConnectionFactory = dbConnectionFactory;
+            _crudEngine = crudEngine;
             _logger = logger;
         }
 
-        public async Task<AppResponses<List<DocumentoAdjuntoRespuestaRadicadoDto>>> SolicitaDocumentosAdjuntosRespuestaRadicadoAsync(long idTareaWf, string defaultDbAlias)
+        public async Task<AppResponses<List<DocumentoAdjuntoRespuestaRadicadoDto>>> SolicitaDocumentosAdjuntosRespuestaRadicadoAsync(long idRespuestaRadicado, string defaultDbAlias)
         {
             try
             {
@@ -35,43 +35,60 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta
                     return Validation("defaultDbAlias", "DefaultDbAlias requerido");
                 }
 
-                if (idTareaWf <= 0)
+                if (idRespuestaRadicado <= 0)
                 {
-                    return Validation("idTareaWf", "IdTareaWf requerido");
+                    return Validation("idRespuestaRadicado", "IdRespuestaRadicado requerido");
                 }
 
-                const string sql = @"
-SELECT rr.ID_RESPUESTA_RADICADO AS IdRespuestaRadicado,
-       COALESCE(rr.RADICADO, '') AS Radicado,
-       COALESCE(rr.ASUNTO, '') AS Asunto,
-       'DocumentoPrincipal' AS TipoAdjunto,
-       rr.IdImagen AS IdImagen,
-       COALESCE(rr.Gabinete, '') AS Gabinete
-FROM ra_respuesta_radicado rr
-WHERE rr.ID_TAREA_WF = @idTareaWf
-  AND rr.IdImagen IS NOT NULL
-
-UNION ALL
-
-SELECT rr.ID_RESPUESTA_RADICADO AS IdRespuestaRadicado,
-       COALESCE(rr.RADICADO, '') AS Radicado,
-       COALESCE(rr.ASUNTO, '') AS Asunto,
-       'DocumentoRespuesta' AS TipoAdjunto,
-       rr.IdImagenRespuesta AS IdImagen,
-       COALESCE(rr.GabineteRespuesta, '') AS Gabinete
-FROM ra_respuesta_radicado rr
-WHERE rr.ID_TAREA_WF = @idTareaWf
-  AND rr.IdImagenRespuesta IS NOT NULL
-ORDER BY IdRespuestaRadicado DESC";
-
-                using var conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
                 var sw = Stopwatch.StartNew();
-                var rows = (await conn.QueryAsync<DocumentoAdjuntoRespuestaRadicadoDto>(sql, new { idTareaWf })).AsList();
+                var query = _crudEngine.CreateQuery();
+                query.DefaultAlias = defaultDbAlias.Trim();
+                query.TableName = "ra_anexos_respuesta";
+                query.RawSelect = @"
+id_anexo_respuesta AS IdAnexoRespuesta,
+ra_respuesta_radicado_ID_RESPUESTA_RADICADO AS IdRespuestaRadicado,
+'' AS Radicado,
+'' AS Asunto,
+'AnexoRespuesta' AS TipoAdjunto,
+id_imagen_gabinete AS IdImagen,
+COALESCE(nombre_gabinete, '') AS Gabinete,
+COALESCE(nombre_archivo, '') AS NombreArchivo";
+                query.Filters = new Dictionary<string, object>
+                {
+                    { "ra_respuesta_radicado_ID_RESPUESTA_RADICADO", idRespuestaRadicado }
+                };
+                query.OrderByFields =
+                [
+                    new OrderByField { Column = "id_anexo_respuesta", Direction = "DESC" }
+                ];
+
+                var queryResult = await _crudEngine.GetAllAsync<DocumentoAdjuntoRespuestaRadicadoDto>(query);
                 sw.Stop();
 
+                if (!queryResult.Success)
+                {
+                    return new AppResponses<List<DocumentoAdjuntoRespuestaRadicadoDto>>
+                    {
+                        success = false,
+                        message = string.IsNullOrWhiteSpace(queryResult.ErrorMessage) ? "Error en consulta de anexos respuesta" : queryResult.ErrorMessage,
+                        data = [],
+                        errors =
+                        [
+                            new AppError
+                            {
+                                Type = "Query",
+                                Field = "ra_anexos_respuesta",
+                                Message = queryResult.ErrorMessage
+                            }
+                        ]
+                    };
+                }
+
+                var rows = queryResult.Data?.ToList() ?? [];
+
                 _logger.LogInformation(
-                    "SolicitaDocumentosAdjuntosRespuestaRadicado: idTareaWf={IdTareaWf} alias={Alias} rows={Rows} ms={Ms}",
-                    idTareaWf,
+                    "SolicitaDocumentosAdjuntosRespuestaRadicado: idRespuestaRadicado={IdRespuestaRadicado} alias={Alias} rows={Rows} ms={Ms}",
+                    idRespuestaRadicado,
                     defaultDbAlias.Trim(),
                     rows.Count,
                     sw.ElapsedMilliseconds);
@@ -97,7 +114,7 @@ ORDER BY IdRespuestaRadicado DESC";
                         new AppError
                         {
                             Type = "Exception",
-                            Field = "idTareaWf",
+                            Field = "idRespuestaRadicado",
                             Message = ex.Message
                         }
                     ]
