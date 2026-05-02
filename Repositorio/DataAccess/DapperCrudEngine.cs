@@ -16,6 +16,7 @@ namespace MiApp.Repository.DataAccess
         Task<QueryResult<int>> InsertBeginTrandAsync<T>(QueryOptions _Option,T entity,string Usuario,IDbConnection conn,IDbTransaction trans,bool returnKey = true,string keyName = "");
         Task<QueryResult<T>> GetAllAsync<T>(QueryOptions _Option) where T : class;
         Task<QueryResult<T>> GetAllBeginTransAsync<T>(QueryOptions _Option,IDbConnection conn,IDbTransaction trans,bool OptionForUpdate);
+        Task<QueryResult<bool>> UpdateBeginTransAsync(QueryOptions _Option, IDbConnection conn, IDbTransaction trans, string Usuario);
         Task<QueryResult<int>> InsertAsync<T>(QueryOptions _Option, T entity, string Usuario, bool returnKey = true);
         Task<QueryResult<int>> InsertDynamicWithValidationAsync(QueryOptions _Option, string Usuario, bool returnKey = false, string keyName = "");
         Task<QueryResult<bool>> UpdateAsync<T>(QueryOptions _Option, T entity, string Usuario);
@@ -258,7 +259,7 @@ namespace MiApp.Repository.DataAccess
 
                 // Extender SQL con FOR UPDATE si aplica
                 string sqlFinal = RetBuild.Sql;
-                if (OptionForUpdate)
+                if (OptionForUpdate || _Option.LockMode == QueryLockMode.ForUpdate)
                 {
                     switch (ProviderBD.ToLower())
                     {
@@ -1117,6 +1118,106 @@ namespace MiApp.Repository.DataAccess
                 conn?.Dispose();
             }
         }
+        public async Task<QueryResult<bool>> UpdateBeginTransAsync(
+            QueryOptions _Option,
+            IDbConnection conn,
+            IDbTransaction trans,
+            string Usuario)
+        {
+            var result = new QueryResult<bool>();
+            var stopwatch = new Stopwatch();
+            var parameters = new DynamicParameters();
+            string sql = string.Empty;
+
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_Option.TableName))
+                {
+                    throw new ArgumentException("TableName es obligatorio");
+                }
+
+                if (_Option.UpdateValues == null || !_Option.UpdateValues.Any())
+                {
+                    throw new ArgumentException("UpdateValues es obligatorio para UpdateBeginTransAsync.");
+                }
+
+                if (_Option.Filters == null || !_Option.Filters.Any())
+                {
+                    throw new ArgumentException("Filters es obligatorio para UpdateBeginTransAsync.");
+                }
+
+                var setClause = string.Join(
+                    ",",
+                    _Option.UpdateValues.Keys.Select(k => $"{Sanitize(k)}=@upd_{k}"));
+
+                var whereClause = string.Join(
+                    " AND ",
+                    _Option.Filters.Keys.Select(k => $"{Sanitize(k)}=@f_{k}"));
+
+                sql = $"UPDATE {Sanitize(_Option.TableName)} SET {setClause} WHERE {whereClause}";
+
+                foreach (var kvp in _Option.UpdateValues)
+                {
+                    parameters.Add($"upd_{kvp.Key}", kvp.Value);
+                }
+
+                foreach (var kvp in _Option.Filters)
+                {
+                    parameters.Add($"f_{kvp.Key}", kvp.Value);
+                }
+
+                stopwatch.Start();
+                var rows = await conn.ExecuteAsync(sql, parameters, trans);
+                stopwatch.Stop();
+
+                result.Data = new[] { rows > 0 };
+                result.TotalRecords = rows;
+                result.ErrorCode = 0;
+                result.ErrorMessage = "YES";
+                result.Message = "YES";
+                result.Success = true;
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(
+                        sql,
+                        parameters,
+                        _Option.TableName,
+                        Usuario,
+                        result,
+                        false,
+                        stopwatch.ElapsedMilliseconds,
+                        "UpdateBeginTransAsync",
+                        result.Message);
+                }
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Data = new[] { false };
+                result.TotalRecords = 0;
+                result.ErrorCode = 500;
+                result.ErrorMessage = $"UpdateBeginTransAsync error: {ex.Message}";
+                result.Message = result.ErrorMessage;
+                result.Success = false;
+
+                if (_Option.EnableAudit)
+                {
+                    RegistrarAuditoria(
+                        sql,
+                        parameters,
+                        _Option.TableName,
+                        Usuario,
+                        result,
+                        false,
+                        stopwatch.ElapsedMilliseconds,
+                        "UpdateBeginTransAsync",
+                        result.Message);
+                }
+                return result;
+            }
+        }
         public async Task<QueryResult<bool>> DeleteBeginTransAsync<T>(QueryOptions _Option,IDbConnection conn,IDbTransaction trans)
         {
             var result = new QueryResult<bool>();
@@ -1607,6 +1708,14 @@ namespace MiApp.Repository.DataAccess
         public Dictionary<string, object> ReglasValidacionCampo { get; set; } = new Dictionary<string, object>();
         public bool? UseValidateCampos { get; set; }
         public string DefaultAlias { get; set; } = string.Empty;
+        public QueryLockMode LockMode { get; set; } = QueryLockMode.None;
+        public Dictionary<string, object?> UpdateValues { get; set; } = new Dictionary<string, object?>();
+    }
+
+    public enum QueryLockMode
+    {
+        None = 0,
+        ForUpdate = 1
     }
 
     public class CampoParameterRegla
