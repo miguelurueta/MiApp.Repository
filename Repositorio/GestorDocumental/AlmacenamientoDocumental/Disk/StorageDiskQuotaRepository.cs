@@ -1,0 +1,107 @@
+﻿using System.Data;
+using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental;
+using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Exceptions;
+using MiApp.Repository.DataAccess;
+
+namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental.Disk
+{
+    public interface IStorageDiskQuotaRepository
+    {
+        Task<DiskQuotaStatusModel?> LockDiskStatusAsync(
+            string nombreGabinete,
+            int disco,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> UpdateDiskUsageAsync(
+            DiskQuotaUpdateModel model,
+            IDbConnection connection,
+            IDbTransaction transaction);
+    }
+
+    public sealed class StorageDiskQuotaRepository : IStorageDiskQuotaRepository
+    {
+        private readonly IDapperCrudEngine _dapperCrudEngine;
+
+        public StorageDiskQuotaRepository(IDapperCrudEngine dapperCrudEngine)
+        {
+            _dapperCrudEngine = dapperCrudEngine;
+        }
+
+        public async Task<DiskQuotaStatusModel?> LockDiskStatusAsync(
+            string nombreGabinete,
+            int disco,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            var options = new QueryOptions
+            {
+                TableName = "disco_detalle",
+                DefaultAlias = string.Empty,
+                Columns =
+                [
+                    "disco AS Disco",
+                    "gabinete AS NombreGabinete",
+                    "ESTADO_DISCO AS EstadoDisco",
+                    "NUMERO_IMAGENES AS NumeroImagenes",
+                    "NUMPAG_CARP AS NumPagCarp"
+                ],
+                Filters = new Dictionary<string, object>
+                {
+                    ["disco"] = disco,
+                    ["gabinete"] = nombreGabinete
+                },
+                Limit = 1,
+                LockMode = QueryLockMode.ForUpdate
+            };
+
+            var result = await _dapperCrudEngine.GetAllBeginTransAsync<DiskQuotaStatusModel>(
+                options,
+                connection,
+                transaction,
+                false);
+
+            if (!result.Success)
+            {
+                throw new StorageTransactionException(result.ErrorMessage);
+            }
+
+            return result.Data.FirstOrDefault();
+        }
+
+        public async Task<int> UpdateDiskUsageAsync(
+            DiskQuotaUpdateModel model,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            var options = new QueryOptions
+            {
+                TableName = "disco_detalle",
+                DefaultAlias = string.Empty,
+                Filters = new Dictionary<string, object>
+                {
+                    ["disco"] = model.Disco,
+                    ["gabinete"] = model.NombreGabinete
+                },
+                UpdateValues = new Dictionary<string, object?>
+                {
+                    ["NUMERO_IMAGENES"] = model.NuevoNumeroImagenes,
+                    ["NUMPAG_CARP"] = model.NuevoNumPagCarp
+                }
+            };
+
+            var result = await _dapperCrudEngine.UpdateBeginTransAsync(
+                options,
+                connection,
+                transaction,
+                "StorageIdentityAllocator");
+
+            if (!result.Success)
+            {
+                throw new StorageTransactionException(result.ErrorMessage);
+            }
+
+            return result.TotalRecords ?? 0;
+        }
+    }
+}

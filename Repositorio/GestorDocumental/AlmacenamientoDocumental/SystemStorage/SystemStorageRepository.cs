@@ -1,0 +1,107 @@
+﻿using System.Data;
+using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental;
+using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Exceptions;
+using MiApp.Repository.DataAccess;
+
+namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental.SystemStorage
+{
+    public interface ISystemStorageRepository
+    {
+        Task<SystemStorageRow?> LockByGabineteAsync(
+            string nombreGabinete,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> UpdateReservationAsync(
+            string nombreGabinete,
+            StorageIdentityReservationResult reservation,
+            IDbConnection connection,
+            IDbTransaction transaction);
+    }
+
+    public sealed class SystemStorageRepository : ISystemStorageRepository
+    {
+        private readonly IDapperCrudEngine _dapperCrudEngine;
+
+        public SystemStorageRepository(IDapperCrudEngine dapperCrudEngine)
+        {
+            _dapperCrudEngine = dapperCrudEngine;
+        }
+
+        public async Task<SystemStorageRow?> LockByGabineteAsync(
+            string nombreGabinete,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            var options = new QueryOptions
+            {
+                TableName = "system1",
+                DefaultAlias = string.Empty,
+                Columns =
+                [
+                    "disco AS Disco",
+                    "proxid AS ProxId",
+                    "tamdisc AS TamDisc",
+                    "numcarp AS NumCarp",
+                    "NUMPAG_CARP AS NumPagCarp"
+                ],
+                Filters = new Dictionary<string, object>
+                {
+                    ["nombre"] = nombreGabinete
+                },
+                Limit = 1,
+                LockMode = QueryLockMode.ForUpdate
+            };
+
+            var result = await _dapperCrudEngine.GetAllBeginTransAsync<SystemStorageRow>(
+                options,
+                connection,
+                transaction,
+                false);
+
+            if (!result.Success)
+            {
+                throw new StorageTransactionException(result.ErrorMessage);
+            }
+
+            return result.Data.FirstOrDefault();
+        }
+
+        public async Task<int> UpdateReservationAsync(
+            string nombreGabinete,
+            StorageIdentityReservationResult reservation,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            var options = new QueryOptions
+            {
+                TableName = "system1",
+                DefaultAlias = string.Empty,
+                Filters = new Dictionary<string, object>
+                {
+                    ["nombre"] = nombreGabinete,
+                    ["proxid"] = reservation.PreviousProxId
+                },
+                UpdateValues = new Dictionary<string, object?>
+                {
+                    ["proxid"] = reservation.NewProxId,
+                    ["numcarp"] = reservation.NewFolder,
+                    ["NUMPAG_CARP"] = reservation.NewFolderPages
+                }
+            };
+
+            var result = await _dapperCrudEngine.UpdateBeginTransAsync(
+                options,
+                connection,
+                transaction,
+                "StorageIdentityAllocator");
+
+            if (!result.Success)
+            {
+                throw new StorageTransactionException(result.ErrorMessage);
+            }
+
+            return result.TotalRecords ?? 0;
+        }
+    }
+}
