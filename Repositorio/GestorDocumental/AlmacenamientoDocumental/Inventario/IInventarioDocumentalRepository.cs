@@ -1,6 +1,6 @@
 using System.Data;
 using Microsoft.Extensions.Logging;
-using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental;
+using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Inventario;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Exceptions;
 using MiApp.Repository.DataAccess;
 
@@ -9,7 +9,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
     public interface IInventarioDocumentalRepository
     {
         Task<long> InsertAsync(
-            InventarioInsertModel model,
+            InventarioDocumentalInsertModel model,
             IDbConnection connection,
             IDbTransaction transaction);
     }
@@ -28,13 +28,13 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
         }
 
         public async Task<long> InsertAsync(
-            InventarioInsertModel model,
+            InventarioDocumentalInsertModel model,
             IDbConnection connection,
             IDbTransaction transaction)
         {
             if (model == null)
             {
-                throw new StorageTransactionException("InventarioInsertModel requerido");
+                throw new StorageTransactionException("InventarioDocumentalInsertModel requerido");
             }
 
             if (connection == null)
@@ -57,14 +57,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 throw new StorageTransactionException("IdUsuarioGestion inválido");
             }
 
-            if (model.IdEmpresa <= 0)
+            if (model.IdEmpresaDocumento <= 0)
             {
-                throw new StorageTransactionException("IdEmpresa inválido");
+                throw new StorageTransactionException("IdEmpresaDocumento inválido");
             }
 
-            if (model.IdAlmacen <= 0)
+            if (model.IdDocumentoDocuarchiAlmacen <= 0)
             {
-                throw new StorageTransactionException("IdAlmacen inválido");
+                throw new StorageTransactionException("IdDocumentoDocuarchiAlmacen inválido");
             }
 
             if (model.NumeroFolios <= 0)
@@ -77,23 +77,56 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 throw new StorageTransactionException("NombreGabinete requerido");
             }
 
+            if (string.IsNullOrWhiteSpace(model.Tamano))
+            {
+                throw new StorageTransactionException("Tamano requerido");
+            }
+
+            if (string.IsNullOrWhiteSpace(model.Formato))
+            {
+                throw new StorageTransactionException("Formato requerido");
+            }
+
             var normalizedModel = model;
-            if (!string.IsNullOrEmpty(model.FullText) && model.FullText.Length > 1_000_000)
+            if (!string.IsNullOrEmpty(model.FullTextDocumento) && model.FullTextDocumento.Length > 1_000_000)
             {
                 _logger.LogWarning(
                     "FullText truncado idAlmacen={IdAlmacen} longitudOriginal={LongitudOriginal}",
-                    model.IdAlmacen,
-                    model.FullText.Length);
+                    model.IdDocumentoDocuarchiAlmacen,
+                    model.FullTextDocumento.Length);
 
-                normalizedModel = new InventarioInsertModel
+                normalizedModel = new InventarioDocumentalInsertModel
                 {
+                    RemitDestInternoId = model.RemitDestInternoId,
                     IdUsuarioGestion = model.IdUsuarioGestion,
-                    IdEmpresa = model.IdEmpresa,
-                    Radicado = model.Radicado,
-                    FullText = model.FullText[..1_000_000],
-                    NumeroFolios = model.NumeroFolios,
-                    IdAlmacen = model.IdAlmacen,
+                    FechaDocumento = model.FechaDocumento,
+                    IdAreaDepartamento = model.IdAreaDepartamento,
+                    IdSerieDocumento = model.IdSerieDocumento,
+                    SerieDocumento = model.SerieDocumento,
+                    IdSubserieDocumento = model.IdSubserieDocumento,
+                    SubserieDocumento = model.SubserieDocumento,
+                    IdTipoDocumento = model.IdTipoDocumento,
+                    DescripcionTipoDocumento = model.DescripcionTipoDocumento,
+                    FullTextDocumento = model.FullTextDocumento[..1_000_000],
+                    IdDocumentoDocuarchiAlmacen = model.IdDocumentoDocuarchiAlmacen,
+                    EstadoDocumentoArchivo = model.EstadoDocumentoArchivo,
                     NombreGabinete = model.NombreGabinete,
+                    NumeroFolios = model.NumeroFolios,
+                    IdExpediente = model.IdExpediente,
+                    Expediente = model.Expediente,
+                    IdTipoExpediente = model.IdTipoExpediente,
+                    IdTipoUnidadConservacion = model.IdTipoUnidadConservacion,
+                    IdUnidadConservacion = model.IdUnidadConservacion,
+                    IdClaseDocumento = model.IdClaseDocumento,
+                    ClaseDocumento = model.ClaseDocumento,
+                    FechaElaboracion = model.FechaElaboracion,
+                    UnidadConserva = model.UnidadConserva,
+                    NombreAreaDepartamento = model.NombreAreaDepartamento,
+                    IdTipoUnidadDocumental = model.IdTipoUnidadDocumental,
+                    IdEmpresaDocumento = model.IdEmpresaDocumento,
+                    RadicadoDocumento = model.RadicadoDocumento,
+                    SegundoNombreDocumento = model.SegundoNombreDocumento,
+                    DocumentoProduccionDocumental = model.DocumentoProduccionDocumental,
                     Formato = model.Formato,
                     Tamano = model.Tamano
                 };
@@ -101,33 +134,79 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
 
             var campos = new List<CampoParameterRegla>
             {
+                BuildField("remit_dest_interno_idremit_dest_interno"),
                 BuildField("ID_USUARIO_GESTION"),
+                BuildField("FECHA_DOCUMENTO"),
+                BuildField("ID_AREA_DEPARTAMENTO"),
+                BuildField("ID_SERIE_DOCUMENTO"),
+                BuildField("SERIE_DOCUMENTO"),
+                BuildField("ID_SUBSERIE_DOCUMENTO"),
+                BuildField("SUBSERIE_DOCUMENTO"),
+                BuildField("ID_TIPO_DOCUMENTO"),
+                BuildField("DESCRIPCION_TIPO_DOCUMENTO"),
                 BuildField("ID_EMPRESA_DOCUMENTO"),
                 BuildField("RADICADO_DOCUMENTO"),
                 BuildField("FULTEXT_DOCUMENTO"),
-                BuildField("NUMERO_FOLIOS"),
                 BuildField("ID_DOCUMENTO_DOCUARCHI_ALMACEN"),
+                BuildField("ESTADO_DOCUMENTO_ARCHIVO"),
                 BuildField("NOMBRE_GABINETE"),
+                BuildField("NUMERO_FOLIOS"),
+                BuildField("EXPEDIENTE_ARCHIVO_ID_EXPEDIENTE"),
+                BuildField("EXPEDIENTE"),
+                BuildField("ID_TIPO_EXPEDIENTE"),
+                BuildField("ID_TIPO_UNIDAD_CONSERVACION"),
+                BuildField("ID_UNIDAD_CONSERVACION"),
+                BuildField("ID_CLASE_DOCUMENTO"),
+                BuildField("CLASEDOCUMENTO"),
+                BuildField("FECHA_ELABORACION"),
+                BuildField("UNIDADCONSERVA"),
+                BuildField("NOMBRE_AREA_DEPARTAMENTO"),
+                BuildField("ID_TIPO_UNIDAD_DOCUMENTAL"),
+                BuildField("SEGUNDO_NOMBRE_DOCUMENTO"),
+                BuildField("DOCUMENTO_PRODUCION_DOCUMENTAL"),
                 BuildField("FORMATO"),
                 BuildField("TAMANO")
             };
 
             var reglas = new Dictionary<string, object>
             {
+                ["remit_dest_interno_idremit_dest_interno"] = normalizedModel.RemitDestInternoId ?? (object)DBNull.Value,
                 ["ID_USUARIO_GESTION"] = normalizedModel.IdUsuarioGestion,
-                ["ID_EMPRESA_DOCUMENTO"] = normalizedModel.IdEmpresa,
-                ["RADICADO_DOCUMENTO"] = normalizedModel.Radicado ?? string.Empty,
-                ["FULTEXT_DOCUMENTO"] = normalizedModel.FullText ?? string.Empty,
-                ["NUMERO_FOLIOS"] = normalizedModel.NumeroFolios,
-                ["ID_DOCUMENTO_DOCUARCHI_ALMACEN"] = normalizedModel.IdAlmacen,
+                ["FECHA_DOCUMENTO"] = normalizedModel.FechaDocumento,
+                ["ID_AREA_DEPARTAMENTO"] = normalizedModel.IdAreaDepartamento ?? (object)DBNull.Value,
+                ["ID_SERIE_DOCUMENTO"] = normalizedModel.IdSerieDocumento ?? (object)DBNull.Value,
+                ["SERIE_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.SerieDocumento) ? DBNull.Value : normalizedModel.SerieDocumento,
+                ["ID_SUBSERIE_DOCUMENTO"] = normalizedModel.IdSubserieDocumento ?? (object)DBNull.Value,
+                ["SUBSERIE_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.SubserieDocumento) ? DBNull.Value : normalizedModel.SubserieDocumento,
+                ["ID_TIPO_DOCUMENTO"] = normalizedModel.IdTipoDocumento ?? (object)DBNull.Value,
+                ["DESCRIPCION_TIPO_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.DescripcionTipoDocumento) ? DBNull.Value : normalizedModel.DescripcionTipoDocumento,
+                ["ID_EMPRESA_DOCUMENTO"] = normalizedModel.IdEmpresaDocumento,
+                ["RADICADO_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.RadicadoDocumento) ? DBNull.Value : normalizedModel.RadicadoDocumento,
+                ["FULTEXT_DOCUMENTO"] = normalizedModel.FullTextDocumento ?? string.Empty,
+                ["ID_DOCUMENTO_DOCUARCHI_ALMACEN"] = normalizedModel.IdDocumentoDocuarchiAlmacen,
+                ["ESTADO_DOCUMENTO_ARCHIVO"] = normalizedModel.EstadoDocumentoArchivo,
                 ["NOMBRE_GABINETE"] = normalizedModel.NombreGabinete,
+                ["NUMERO_FOLIOS"] = normalizedModel.NumeroFolios,
+                ["EXPEDIENTE_ARCHIVO_ID_EXPEDIENTE"] = normalizedModel.IdExpediente ?? (object)DBNull.Value,
+                ["EXPEDIENTE"] = string.IsNullOrWhiteSpace(normalizedModel.Expediente) ? DBNull.Value : normalizedModel.Expediente,
+                ["ID_TIPO_EXPEDIENTE"] = normalizedModel.IdTipoExpediente ?? (object)DBNull.Value,
+                ["ID_TIPO_UNIDAD_CONSERVACION"] = normalizedModel.IdTipoUnidadConservacion ?? (object)DBNull.Value,
+                ["ID_UNIDAD_CONSERVACION"] = normalizedModel.IdUnidadConservacion ?? (object)DBNull.Value,
+                ["ID_CLASE_DOCUMENTO"] = normalizedModel.IdClaseDocumento ?? (object)DBNull.Value,
+                ["CLASEDOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.ClaseDocumento) ? DBNull.Value : normalizedModel.ClaseDocumento,
+                ["FECHA_ELABORACION"] = normalizedModel.FechaElaboracion ?? (object)DBNull.Value,
+                ["UNIDADCONSERVA"] = string.IsNullOrWhiteSpace(normalizedModel.UnidadConserva) ? DBNull.Value : normalizedModel.UnidadConserva,
+                ["NOMBRE_AREA_DEPARTAMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.NombreAreaDepartamento) ? DBNull.Value : normalizedModel.NombreAreaDepartamento,
+                ["ID_TIPO_UNIDAD_DOCUMENTAL"] = normalizedModel.IdTipoUnidadDocumental ?? (object)DBNull.Value,
+                ["SEGUNDO_NOMBRE_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.SegundoNombreDocumento) ? DBNull.Value : normalizedModel.SegundoNombreDocumento,
+                ["DOCUMENTO_PRODUCION_DOCUMENTAL"] = normalizedModel.DocumentoProduccionDocumental,
                 ["FORMATO"] = normalizedModel.Formato ?? string.Empty,
                 ["TAMANO"] = normalizedModel.Tamano ?? string.Empty
             };
 
             _logger.LogInformation(
                 "Insert inventario iniciado idAlmacen={IdAlmacen} nombreGabinete={NombreGabinete}",
-                normalizedModel.IdAlmacen,
+                normalizedModel.IdDocumentoDocuarchiAlmacen,
                 normalizedModel.NombreGabinete);
 
             var result = await _dapperCrudEngine.InsertBeginTrandAsync(
@@ -159,7 +238,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             _logger.LogInformation(
                 "Insert inventario OK idInventario={IdInventario} idAlmacen={IdAlmacen}",
                 id,
-                normalizedModel.IdAlmacen);
+                normalizedModel.IdDocumentoDocuarchiAlmacen);
 
             return id;
         }
