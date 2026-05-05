@@ -35,20 +35,20 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             var campos = new List<CampoParameterRegla>();
             var reglas = new Dictionary<string, object>();
 
-            AddColumn(campos, reglas, "id_tran", model.IdAlmacen);
-            AddColumn(campos, reglas, "desc_op", model.DescripcionOperacion);
-            AddColumn(campos, reglas, "USER_OPER", model.UsuarioOperacion);
-            AddColumn(campos, reglas, "DATE_TRANS", model.FechaTransaccion);
-            AddColumn(campos, reglas, "RUT_DOCU", model.RutaDocumento);
+            AddColumn(campos, reglas, "id_tran", model.IdTran);
+            AddColumn(campos, reglas, "desc_op", model.DescOp);
+            AddColumn(campos, reglas, "USER_OPER", model.UserOper);
+            AddColumn(campos, reglas, "DATE_TRANS", model.DateTrans);
+            AddColumn(campos, reglas, "RUT_DOCU", model.RutDocu);
             AddColumn(campos, reglas, "MODULO_REGISTRO", model.ModuloRegistro);
-            AddColumn(campos, reglas, "GABINETE", model.NombreGabinete);
+            AddColumn(campos, reglas, "GABINETE", model.Gabinete);
             AddColumn(campos, reglas, "CAMPOS", model.Campos);
-            AddColumn(campos, reglas, "IP_TRANS", model.IpTransaccion);
-            AddColumn(campos, reglas, "HORA_REGISTRO", model.HoraRegistro.ToString(@"hh\:mm\:ss"));
+            AddColumn(campos, reglas, "IP_TRANS", model.IpTrans);
+            AddColumn(campos, reglas, "HORA_REGISTRO", model.HoraRegistro);
             AddColumn(campos, reglas, "RADICADO", model.Radicado);
             AddColumn(campos, reglas, "ID_TAREA_WF", model.IdTareaWorkflow);
             AddColumn(campos, reglas, "ID_RUTA_WF", model.IdRutaWorkflow);
-            AddColumn(campos, reglas, "USER_PROPIETARIO", model.UsuarioPropietario);
+            AddColumn(campos, reglas, "USER_PROPIETARIO", model.UserPropietario);
             AddColumn(campos, reglas, "TIPOLOGIA_DOCUMENTAL", model.TipologiaDocumental);
 
             var result = await _dapperCrudEngine.InsertBeginTrandAsync(
@@ -77,10 +77,11 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             }
 
             _logger.LogInformation(
-                "workflow log insertado idAlmacen={IdAlmacen} idTareaWorkflow={IdTareaWorkflow} idRutaWorkflow={IdRutaWorkflow}",
-                model.IdAlmacen,
+                "workflow log insertado idTran={IdTran} idTareaWorkflow={IdTareaWorkflow} idRutaWorkflow={IdRutaWorkflow} gabinete={Gabinete}",
+                model.IdTran,
                 model.IdTareaWorkflow,
-                model.IdRutaWorkflow);
+                model.IdRutaWorkflow,
+                model.Gabinete);
 
             return rows;
         }
@@ -105,19 +106,39 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
 
         private static void ValidateModel(WorkflowStorageLogModel model)
         {
-            if (model.IdAlmacen <= 0)
+            if (model.IdTran <= 0)
             {
-                throw new StorageTransactionException("IdAlmacen inválido");
+                throw new StorageTransactionException("IdTran inválido");
             }
 
-            if (string.IsNullOrWhiteSpace(model.UsuarioOperacion))
+            if (string.IsNullOrWhiteSpace(model.DescOp))
             {
-                throw new StorageTransactionException("UsuarioOperacion requerido");
+                throw new StorageTransactionException("DescOp requerido");
             }
 
-            if (string.IsNullOrWhiteSpace(model.NombreGabinete))
+            if (string.IsNullOrWhiteSpace(model.UserOper))
             {
-                throw new StorageTransactionException("NombreGabinete requerido");
+                throw new StorageTransactionException("UserOper requerido");
+            }
+
+            if (model.DateTrans == default)
+            {
+                throw new StorageTransactionException("DateTrans inválido");
+            }
+
+            if (string.IsNullOrWhiteSpace(model.RutDocu))
+            {
+                throw new StorageTransactionException("RutDocu requerido");
+            }
+
+            if (string.IsNullOrWhiteSpace(model.ModuloRegistro))
+            {
+                throw new StorageTransactionException("ModuloRegistro requerido");
+            }
+
+            if (string.IsNullOrWhiteSpace(model.Gabinete))
+            {
+                throw new StorageTransactionException("Gabinete requerido");
             }
 
             if (model.IdTareaWorkflow <= 0)
@@ -130,9 +151,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 throw new StorageTransactionException("IdRutaWorkflow inválido");
             }
 
-            if (model.FechaTransaccion == default)
+            if (string.IsNullOrWhiteSpace(model.UserPropietario))
             {
-                throw new StorageTransactionException("FechaTransaccion inválida");
+                throw new StorageTransactionException("UserPropietario requerido");
             }
         }
 
