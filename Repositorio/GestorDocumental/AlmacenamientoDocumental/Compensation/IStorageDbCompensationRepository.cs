@@ -187,7 +187,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                     },
                     UpdateValues = new Dictionary<string, object?>
                     {
-                        ["ESTADO_DOCUMENTO_ARCHIVO"] = 1
+                        ["ESTADO_ELIMINA_ERROR_ALMACENAMIENTO"] = 1
                     }
                 },
                 connection,
