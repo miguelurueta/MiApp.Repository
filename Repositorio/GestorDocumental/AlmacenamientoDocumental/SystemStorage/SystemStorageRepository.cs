@@ -27,7 +27,16 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
         {
             _dapperCrudEngine = dapperCrudEngine;
         }
-
+        /// <summary>
+        /// Locks the system storage configuration for the specified cabinet.
+        /// Bloque el almacenamiento del sistema para el gabinete especificado, evitando que otros procesos puedan modificarlo hasta que se complete la transacción.
+        /// 
+        /// </summary>
+        /// <param name="nombreGabinete"></param>
+        /// <param name="connection"></param>
+        /// <param name="transaction"></param>
+        /// <returns>SystemStorageRow? retorna la fila de almacenamiento del sistema bloqueada o null si no se encontró </returns>
+        /// <exception cref="StorageTransactionException"></exception>
         public async Task<SystemStorageRow?> LockByGabineteAsync(
             string nombreGabinete,
             IDbConnection connection,
