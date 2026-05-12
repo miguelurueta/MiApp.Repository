@@ -1,4 +1,5 @@
-﻿using System.Data;
+using System;
+using System.Data;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Exceptions;
 using MiApp.Repository.DataAccess;
@@ -34,32 +35,22 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             IDbConnection connection,
             IDbTransaction transaction)
         {
-            var options = new QueryOptions
-            {
-                TableName = "disco_detalle",
-                DefaultAlias = string.Empty,
-                Columns =
-                [
-                    "disco AS Disco",
-                    "gabinete AS NombreGabinete",
-                    "ESTADO_DISCO AS EstadoDisco",
-                    "NUMERO_IMAGENES AS NumeroImagenes",
-                    "NUMPAG_CARP AS NumPagCarp"
-                ],
-                Filters = new Dictionary<string, object>
-                {
-                    ["disco"] = disco,
-                    ["gabinete"] = nombreGabinete
-                },
-                Limit = 1,
-                LockMode = QueryLockMode.ForUpdate
-            };
-
-            var result = await _dapperCrudEngine.GetAllBeginTransAsync<DiskQuotaStatusModel>(
-                options,
+            var result = await ExecuteLockDiskStatusQueryAsync(
+                nombreGabinete,
+                disco,
+                includeEstadoDisco: true,
                 connection,
-                transaction,
-                false);
+                transaction);
+
+            if (!result.Success && IsUnknownEstadoDiscoColumnError(result.ErrorMessage))
+            {
+                result = await ExecuteLockDiskStatusQueryAsync(
+                    nombreGabinete,
+                    disco,
+                    includeEstadoDisco: false,
+                    connection,
+                    transaction);
+            }
 
             if (!result.Success)
             {
@@ -102,6 +93,48 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             }
 
             return result.TotalRecords ?? 0;
+        }
+
+        private async Task<QueryResult<DiskQuotaStatusModel>> ExecuteLockDiskStatusQueryAsync(
+            string nombreGabinete,
+            int disco,
+            bool includeEstadoDisco,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            var options = new QueryOptions
+            {
+                TableName = "disco_detalle",
+                DefaultAlias = string.Empty,
+                Columns =
+                [
+                    "disco AS Disco",
+                    "gabinete AS NombreGabinete",
+                    includeEstadoDisco ? "ESTADO_DISCO AS EstadoDisco" : "'' AS EstadoDisco",
+                    "NUMERO_IMAGENES AS NumeroImagenes",
+                    "CASE WHEN NUMERO_IMAGENES IS NULL THEN 1 ELSE 0 END AS NumeroImagenesIsNull",
+                    "NUMPAG_CARP AS NumPagCarp"
+                ],
+                Filters = new Dictionary<string, object>
+                {
+                    ["disco"] = disco,
+                    ["gabinete"] = nombreGabinete
+                },
+                Limit = 1,
+                LockMode = QueryLockMode.ForUpdate
+            };
+
+            return await _dapperCrudEngine.GetAllBeginTransAsync<DiskQuotaStatusModel>(
+                options,
+                connection,
+                transaction,
+                false);
+        }
+
+        private static bool IsUnknownEstadoDiscoColumnError(string? errorMessage)
+        {
+            return !string.IsNullOrWhiteSpace(errorMessage)
+                && errorMessage.IndexOf("Unknown column 'ESTADO_DISCO'", StringComparison.OrdinalIgnoreCase) >= 0;
         }
     }
 }
