@@ -1,4 +1,3 @@
-using System;
 using System.Data;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Exceptions;
@@ -38,19 +37,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             var result = await ExecuteLockDiskStatusQueryAsync(
                 nombreGabinete,
                 disco,
-                includeEstadoDisco: true,
                 connection,
                 transaction);
-
-            if (!result.Success && IsUnknownEstadoDiscoColumnError(result.ErrorMessage))
-            {
-                result = await ExecuteLockDiskStatusQueryAsync(
-                    nombreGabinete,
-                    disco,
-                    includeEstadoDisco: false,
-                    connection,
-                    transaction);
-            }
 
             if (!result.Success)
             {
@@ -98,7 +86,6 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
         private async Task<QueryResult<DiskQuotaStatusModel>> ExecuteLockDiskStatusQueryAsync(
             string nombreGabinete,
             int disco,
-            bool includeEstadoDisco,
             IDbConnection connection,
             IDbTransaction transaction)
         {
@@ -110,7 +97,6 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 [
                     "disco AS Disco",
                     "gabinete AS NombreGabinete",
-                    includeEstadoDisco ? "ESTADO_DISCO AS EstadoDisco" : "'' AS EstadoDisco",
                     "NUMERO_IMAGENES AS NumeroImagenes",
                     "CASE WHEN NUMERO_IMAGENES IS NULL THEN 1 ELSE 0 END AS NumeroImagenesIsNull",
                     "NUMPAG_CARP AS NumPagCarp"
@@ -129,12 +115,6 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 connection,
                 transaction,
                 false);
-        }
-
-        private static bool IsUnknownEstadoDiscoColumnError(string? errorMessage)
-        {
-            return !string.IsNullOrWhiteSpace(errorMessage)
-                && errorMessage.IndexOf("Unknown column 'ESTADO_DISCO'", StringComparison.OrdinalIgnoreCase) >= 0;
         }
     }
 }

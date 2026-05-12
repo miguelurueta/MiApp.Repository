@@ -155,7 +155,7 @@ namespace MiApp.Repository.DataAccess
                 if (_Option.ReglasValidacionCampo == null || _Option.ReglasValidacionCampo.Count == 0)
                     throw new ArgumentException("Valores requeridos");
 
-                var provider = DBconexion.ProviderBsd;
+                var provider = DBconexion.ProviderBsd();
                 var columnas = string.Join(",", _Option.CampoParameterRegla.Select(c => Sanitize(c.Nombre)));
                 var parametros = string.Join(",", _Option.CampoParameterRegla.Select(c => "@" + c.Nombre));
                 sql = $"INSERT INTO {Sanitize(_Option.TableName)} ({columnas}) VALUES ({parametros})";
@@ -360,7 +360,7 @@ namespace MiApp.Repository.DataAccess
                 }
 
                 conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
-                var provider = DBconexion.ProviderBsd;
+                var provider = DBconexion.ProviderBsd();
 
                 // Detectar propiedad marcada con <Key>
                 var tipo = typeof(T);
@@ -515,7 +515,7 @@ namespace MiApp.Repository.DataAccess
 
                 // Abrir conexión
                 conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
-                var provider = DBconexion.ProviderBsd;
+                var provider = DBconexion.ProviderBsd();
 
                 var columnas = string.Join(",", _Option.CampoParameterRegla.Select(c => Sanitize(c.Nombre)));
                 var parametros = string.Join(",", _Option.CampoParameterRegla.Select(c => "@" + c.Nombre));
@@ -1235,7 +1235,7 @@ namespace MiApp.Repository.DataAccess
                 }
 
                 // Obtener proveedor de base de datos
-                var provider = DBconexion.ProviderBsd;
+                var provider = DBconexion.ProviderBsd();
                 var providerInvoke = provider.ToString().ToLower();
                 // Construir cláusula WHERE con soporte para listas
                 var whereParts = new List<string>();
@@ -1321,7 +1321,7 @@ namespace MiApp.Repository.DataAccess
                 conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
 
                 // Obtener proveedor de base de datos
-                var provider = DBconexion.ProviderBsd;
+                var provider = DBconexion.ProviderBsd();
                 var providerInvoke = provider.ToString().ToLower();
 
 
