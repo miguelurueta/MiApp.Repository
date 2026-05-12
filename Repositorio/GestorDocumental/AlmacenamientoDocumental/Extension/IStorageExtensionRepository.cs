@@ -1,10 +1,11 @@
 using MiApp.Repository.DataAccess;
+using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental.Extension
 {
     public interface IStorageExtensionRepository
     {
-        Task<string?> GetExtensionAsync(int tipoDocumento, string alias);
+        Task<StorageExtensionClassificationModel?> GetByExtensionAsync(string extension, string alias);
     }
 
     public sealed class StorageExtensionRepository : IStorageExtensionRepository
@@ -16,25 +17,60 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             _engine = engine;
         }
 
-        public async Task<string?> GetExtensionAsync(int tipoDocumento, string alias)
+        public async Task<StorageExtensionClassificationModel?> GetByExtensionAsync(string extension, string alias)
         {
-            if (tipoDocumento <= 0)
+            var (withoutDot, withDot) = NormalizeLookupVariants(extension);
+            if (string.IsNullOrWhiteSpace(withoutDot))
             {
-                throw new InvalidOperationException("TipoDocumento inválido");
+                throw new InvalidOperationException("Extensión inválida");
             }
 
+            var row = await QueryFirstByExtensionAsync(withDot, alias)
+                ?? await QueryFirstByExtensionAsync(withoutDot, alias);
+            if (row == null)
+            {
+                return null;
+            }
+
+            if (!row.EstadoNormal.HasValue || !row.EstadoAdjunto.HasValue || !row.EstadoLink.HasValue)
+            {
+                throw new InvalidOperationException($"Fila DA_EXTENSION incompleta para ESTENSION='{row.ExtensionValue}'");
+            }
+
+            return new StorageExtensionClassificationModel
+            {
+                ExtensionNormalizada = NormalizeForFileName(row.ExtensionValue ?? withDot),
+                EstadoNormal = row.EstadoNormal.Value,
+                EstadoAdjunto = row.EstadoAdjunto.Value,
+                EstadoLink = row.EstadoLink.Value
+            };
+        }
+
+        private sealed class ExtensionRow
+        {
+            public string? ExtensionValue { get; init; }
+            public int? EstadoNormal { get; init; }
+            public int? EstadoAdjunto { get; init; }
+            public int? EstadoLink { get; init; }
+        }
+
+        private async Task<ExtensionRow?> QueryFirstByExtensionAsync(string extensionCandidate, string alias)
+        {
             var query = new QueryOptions
             {
                 TableName = "DA_EXTENSION",
                 DefaultAlias = alias,
-                Columns = ["ESTENSION AS ExtensionValue"],
+                Columns =
+                [
+                    "ESTENSION AS ExtensionValue",
+                    "ESTADO_NORMAL AS EstadoNormal",
+                    "ESTADO_ADJUNTO AS EstadoAdjunto",
+                    "ESTADO_LINK AS EstadoLink"
+                ],
                 Filters = new Dictionary<string, object>
                 {
-                    ["ESTADO_NORMAL"] = tipoDocumento,
-                    ["ESTADO_ADJUNTO"] = tipoDocumento,
-                    ["ESTADO_LINK"] = tipoDocumento
+                    ["ESTENSION"] = extensionCandidate
                 },
-                UseOrOperator = true,
                 Limit = 1
             };
 
@@ -44,12 +80,30 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 throw new InvalidOperationException(result.ErrorMessage);
             }
 
-            return result.Data?.FirstOrDefault()?.ExtensionValue?.Trim();
+            return result.Data?.FirstOrDefault();
         }
 
-        private sealed class ExtensionRow
+        private static (string WithoutDot, string WithDot) NormalizeLookupVariants(string extension)
         {
-            public string? ExtensionValue { get; init; }
+            var value = extension?.Trim() ?? string.Empty;
+            if (value.StartsWith("."))
+            {
+                value = value[1..];
+            }
+
+            value = value.ToUpperInvariant();
+            return (value, "." + value);
+        }
+
+        private static string NormalizeForFileName(string extension)
+        {
+            var value = extension?.Trim() ?? string.Empty;
+            if (!value.StartsWith("."))
+            {
+                value = "." + value;
+            }
+
+            return value.ToLowerInvariant();
         }
     }
 }

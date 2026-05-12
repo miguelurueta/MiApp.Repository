@@ -99,6 +99,11 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 throw new StorageTransactionException("Fecha inválida");
             }
 
+            if (string.IsNullOrWhiteSpace(model.Hora))
+            {
+                throw new StorageTransactionException("Hora inválida");
+            }
+
             if (model.CamposDinamicos == null)
             {
                 throw new StorageTransactionException("CamposDinamicos requerido");
@@ -115,6 +120,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             AddColumn(columnasUnicas, campos, reglas, "IDEX", model.Carpeta);
             AddColumn(columnasUnicas, campos, reglas, "USER", model.Usuario.Trim());
             AddColumn(columnasUnicas, campos, reglas, "DATE1", model.Fecha);
+            AddColumn(columnasUnicas, campos, reglas, "TIME1", model.Hora.Trim());
 
             foreach (var campo in model.CamposDinamicos)
             {
