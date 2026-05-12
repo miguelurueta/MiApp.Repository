@@ -8,6 +8,10 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
         Task<IReadOnlyList<GabineteFieldMetadata>> GetFieldsAsync(
             string nombreGabinete,
             string alias);
+
+        Task<IReadOnlyList<StoragePhysicalColumnMetadata>> GetPhysicalColumnsAsync(
+            string nombreTabla,
+            string alias);
     }
 
     public sealed class StorageGabineteMetadataRepository : IStorageGabineteMetadataRepository
@@ -28,6 +32,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 throw new InvalidOperationException("Nombre de gabinete requerido");
             }
 
+            var hasIsRequiredBackend = await HasIsRequiredBackendColumnAsync(alias);
+
             var query = new QueryOptions
             {
                 TableName = "DETALLE_GABIENETE",
@@ -35,7 +41,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 Columns =
                 [
                     "CAMPO AS FieldName",
-                    "SISTEMA AS RequiredFlag",
+                    "TIPO AS DeclaredType",
+                    "ESTADO AS Estado",
+                    "CAMPO_ENABLE_DISABLE AS UiEnableFlag",
                     "IDENTI AS Orden"
                 ],
                 Filters = new Dictionary<string, object>
@@ -49,6 +57,11 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 ]
             };
 
+            if (hasIsRequiredBackend)
+            {
+                query.Columns.Add("IS_REQUIRED_BACKEND AS RequiredBackendFlag");
+            }
+
             var result = await _engine.GetAllAsync<GabineteFieldRow>(query);
             if (!result.Success)
             {
@@ -61,17 +74,115 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 .Select(r => new GabineteFieldMetadata
                 {
                     FieldName = r.FieldName.Trim(),
-                    IsRequired = r.RequiredFlag == 1,
-                    Orden = r.Orden
+                    DeclaredType = r.DeclaredType?.Trim() ?? string.Empty,
+                    IsRequired = hasIsRequiredBackend
+                        ? r.RequiredBackendFlag.GetValueOrDefault() == 1
+                        : r.Estado.GetValueOrDefault() == 0,
+                    IsUiEnabled = r.UiEnableFlag.GetValueOrDefault(1) == 1,
+                    Orden = r.Orden.GetValueOrDefault()
                 })
                 .ToList();
+        }
+
+        public async Task<IReadOnlyList<StoragePhysicalColumnMetadata>> GetPhysicalColumnsAsync(
+            string nombreTabla,
+            string alias)
+        {
+            if (string.IsNullOrWhiteSpace(nombreTabla))
+            {
+                return [];
+            }
+
+            var query = new QueryOptions
+            {
+                TableName = "INFORMATION_SCHEMA.COLUMNS",
+                DefaultAlias = alias,
+                Columns =
+                [
+                    "COLUMN_NAME AS ColumnName",
+                    "DATA_TYPE AS DataType",
+                    "CHARACTER_MAXIMUM_LENGTH AS CharacterMaximumLength"
+                ],
+                Filters = new Dictionary<string, object>
+                {
+                    ["TABLE_NAME"] = nombreTabla.Trim()
+                },
+                RawConditions =
+                [
+                    "AND TABLE_SCHEMA = DATABASE()"
+                ]
+            };
+
+            var result = await _engine.GetAllAsync<PhysicalColumnRow>(query);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            var rows = result.Data?.ToList() ?? [];
+            return rows
+                .Where(r => !string.IsNullOrWhiteSpace(r.ColumnName))
+                .Select(r => new StoragePhysicalColumnMetadata
+                {
+                    ColumnName = r.ColumnName.Trim(),
+                    DataType = r.DataType?.Trim() ?? string.Empty,
+                    MaxLength = r.CharacterMaximumLength.HasValue
+                        ? (int?)Math.Min(int.MaxValue, r.CharacterMaximumLength.Value)
+                        : null
+                })
+                .ToList();
+        }
+
+        private async Task<bool> HasIsRequiredBackendColumnAsync(string alias)
+        {
+            var query = new QueryOptions
+            {
+                TableName = "INFORMATION_SCHEMA.COLUMNS",
+                DefaultAlias = alias,
+                Columns =
+                [
+                    "COUNT(*) AS Total"
+                ],
+                Filters = new Dictionary<string, object>
+                {
+                    ["TABLE_NAME"] = "DETALLE_GABIENETE",
+                    ["COLUMN_NAME"] = "IS_REQUIRED_BACKEND"
+                },
+                RawConditions =
+                [
+                    "AND TABLE_SCHEMA = DATABASE()"
+                ]
+            };
+
+            var result = await _engine.GetAllAsync<CountRow>(query);
+            if (!result.Success)
+            {
+                return false;
+            }
+
+            return (result.Data?.FirstOrDefault()?.Total ?? 0) > 0;
         }
 
         private sealed class GabineteFieldRow
         {
             public string FieldName { get; init; } = string.Empty;
-            public int RequiredFlag { get; init; }
-            public int Orden { get; init; }
+            public string? DeclaredType { get; init; }
+            public int? Estado { get; init; }
+            public int? UiEnableFlag { get; init; }
+            public int? RequiredBackendFlag { get; init; }
+            public int? Orden { get; init; }
+        }
+
+        private sealed class CountRow
+        {
+            public int Total { get; init; }
+        }
+
+        private sealed class PhysicalColumnRow
+        {
+            public string ColumnName { get; init; } = string.Empty;
+            public string? DataType { get; init; }
+            public long? CharacterMaximumLength { get; init; }
         }
     }
 }
