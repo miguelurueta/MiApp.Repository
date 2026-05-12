@@ -112,7 +112,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 }
             });
 
-            reglas[nombre] = valor ?? DBNull.Value;
+            reglas[nombre] = valor ?? null!;
         }
 
         private static void ValidateConnection(IDbConnection connection, IDbTransaction transaction)

@@ -211,8 +211,8 @@ namespace MiApp.Repository.DataAccess
                 result.Data = Enumerable.Empty<int>();
                 result.TotalRecords = 0;
                 result.ErrorCode = 500;
-                result.ErrorMessage = "InsertAsync error: " + ex.Message;
-                result.Message = "InsertAsync error: " + ex.Message;
+                result.ErrorMessage = $"InsertBeginTrandAsync error (table={_Option.TableName}): {ex.Message}";
+                result.Message = $"InsertBeginTrandAsync error (table={_Option.TableName}): {ex.Message}";
                 result.Success = false;
 
                 if (_Option.EnableAudit)

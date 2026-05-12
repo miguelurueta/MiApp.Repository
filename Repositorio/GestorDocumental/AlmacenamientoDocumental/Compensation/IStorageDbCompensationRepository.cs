@@ -312,7 +312,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 }
             });
 
-            reglas[nombre] = valor ?? DBNull.Value;
+            reglas[nombre] = valor ?? null!;
         }
     }
 }

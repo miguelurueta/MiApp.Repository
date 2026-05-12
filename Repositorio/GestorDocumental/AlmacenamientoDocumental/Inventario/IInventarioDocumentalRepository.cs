@@ -170,35 +170,35 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
 
             var reglas = new Dictionary<string, object>
             {
-                ["remit_dest_interno_idremit_dest_interno"] = normalizedModel.RemitDestInternoId ?? (object)DBNull.Value,
+                ["remit_dest_interno_idremit_dest_interno"] = NullableValue(normalizedModel.RemitDestInternoId),
                 ["ID_USUARIO_GESTION"] = normalizedModel.IdUsuarioGestion,
                 ["FECHA_DOCUMENTO"] = normalizedModel.FechaDocumento,
-                ["ID_AREA_DEPARTAMENTO"] = normalizedModel.IdAreaDepartamento ?? (object)DBNull.Value,
-                ["ID_SERIE_DOCUMENTO"] = normalizedModel.IdSerieDocumento ?? (object)DBNull.Value,
-                ["SERIE_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.SerieDocumento) ? DBNull.Value : normalizedModel.SerieDocumento,
-                ["ID_SUBSERIE_DOCUMENTO"] = normalizedModel.IdSubserieDocumento ?? (object)DBNull.Value,
-                ["SUBSERIE_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.SubserieDocumento) ? DBNull.Value : normalizedModel.SubserieDocumento,
-                ["ID_TIPO_DOCUMENTO"] = normalizedModel.IdTipoDocumento ?? (object)DBNull.Value,
-                ["DESCRIPCION_TIPO_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.DescripcionTipoDocumento) ? DBNull.Value : normalizedModel.DescripcionTipoDocumento,
+                ["ID_AREA_DEPARTAMENTO"] = NullableValue(normalizedModel.IdAreaDepartamento),
+                ["ID_SERIE_DOCUMENTO"] = NullableValue(normalizedModel.IdSerieDocumento),
+                ["SERIE_DOCUMENTO"] = NullableText(normalizedModel.SerieDocumento),
+                ["ID_SUBSERIE_DOCUMENTO"] = NullableValue(normalizedModel.IdSubserieDocumento),
+                ["SUBSERIE_DOCUMENTO"] = NullableText(normalizedModel.SubserieDocumento),
+                ["ID_TIPO_DOCUMENTO"] = NullableValue(normalizedModel.IdTipoDocumento),
+                ["DESCRIPCION_TIPO_DOCUMENTO"] = NullableText(normalizedModel.DescripcionTipoDocumento),
                 ["ID_EMPRESA_DOCUMENTO"] = normalizedModel.IdEmpresaDocumento,
-                ["RADICADO_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.RadicadoDocumento) ? DBNull.Value : normalizedModel.RadicadoDocumento,
+                ["RADICADO_DOCUMENTO"] = NullableText(normalizedModel.RadicadoDocumento),
                 ["FULTEXT_DOCUMENTO"] = normalizedModel.FullTextDocumento ?? string.Empty,
                 ["ID_DOCUMENTO_DOCUARCHI_ALMACEN"] = normalizedModel.IdDocumentoDocuarchiAlmacen,
                 ["ESTADO_DOCUMENTO_ARCHIVO"] = normalizedModel.EstadoDocumentoArchivo,
                 ["NOMBRE_GABINETE"] = normalizedModel.NombreGabinete,
                 ["NUMERO_FOLIOS"] = normalizedModel.NumeroFolios,
-                ["EXPEDIENTE_ARCHIVO_ID_EXPEDIENTE"] = normalizedModel.IdExpediente ?? (object)DBNull.Value,
-                ["EXPEDIENTE"] = string.IsNullOrWhiteSpace(normalizedModel.Expediente) ? DBNull.Value : normalizedModel.Expediente,
-                ["ID_TIPO_EXPEDIENTE"] = normalizedModel.IdTipoExpediente ?? (object)DBNull.Value,
-                ["ID_TIPO_UNIDAD_CONSERVACION"] = normalizedModel.IdTipoUnidadConservacion ?? (object)DBNull.Value,
-                ["ID_UNIDAD_CONSERVACION"] = normalizedModel.IdUnidadConservacion ?? (object)DBNull.Value,
-                ["ID_CLASE_DOCUMENTO"] = normalizedModel.IdClaseDocumento ?? (object)DBNull.Value,
-                ["CLASEDOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.ClaseDocumento) ? DBNull.Value : normalizedModel.ClaseDocumento,
-                ["FECHA_ELABORACION"] = normalizedModel.FechaElaboracion ?? (object)DBNull.Value,
-                ["UNIDADCONSERVA"] = string.IsNullOrWhiteSpace(normalizedModel.UnidadConserva) ? DBNull.Value : normalizedModel.UnidadConserva,
-                ["NOMBRE_AREA_DEPARTAMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.NombreAreaDepartamento) ? DBNull.Value : normalizedModel.NombreAreaDepartamento,
-                ["ID_TIPO_UNIDAD_DOCUMENTAL"] = normalizedModel.IdTipoUnidadDocumental ?? (object)DBNull.Value,
-                ["SEGUNDO_NOMBRE_DOCUMENTO"] = string.IsNullOrWhiteSpace(normalizedModel.SegundoNombreDocumento) ? DBNull.Value : normalizedModel.SegundoNombreDocumento,
+                ["EXPEDIENTE_ARCHIVO_ID_EXPEDIENTE"] = NullableValue(normalizedModel.IdExpediente),
+                ["EXPEDIENTE"] = NullableText(normalizedModel.Expediente),
+                ["ID_TIPO_EXPEDIENTE"] = NullableValue(normalizedModel.IdTipoExpediente),
+                ["ID_TIPO_UNIDAD_CONSERVACION"] = NullableValue(normalizedModel.IdTipoUnidadConservacion),
+                ["ID_UNIDAD_CONSERVACION"] = NullableValue(normalizedModel.IdUnidadConservacion),
+                ["ID_CLASE_DOCUMENTO"] = NullableValue(normalizedModel.IdClaseDocumento),
+                ["CLASEDOCUMENTO"] = NullableText(normalizedModel.ClaseDocumento),
+                ["FECHA_ELABORACION"] = NullableValue(normalizedModel.FechaElaboracion),
+                ["UNIDADCONSERVA"] = NullableText(normalizedModel.UnidadConserva),
+                ["NOMBRE_AREA_DEPARTAMENTO"] = NullableText(normalizedModel.NombreAreaDepartamento),
+                ["ID_TIPO_UNIDAD_DOCUMENTAL"] = NullableValue(normalizedModel.IdTipoUnidadDocumental),
+                ["SEGUNDO_NOMBRE_DOCUMENTO"] = NullableText(normalizedModel.SegundoNombreDocumento),
                 ["DOCUMENTO_PRODUCION_DOCUMENTAL"] = normalizedModel.DocumentoProduccionDocumental,
                 ["FORMATO"] = normalizedModel.Formato ?? string.Empty,
                 ["TAMANO"] = normalizedModel.Tamano ?? string.Empty
@@ -255,5 +255,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 }
             };
         }
+
+        private static object NullableText(string? value) => string.IsNullOrWhiteSpace(value) ? null! : value;
+
+        private static object NullableValue<T>(T? value) where T : struct => value.HasValue ? value.Value : null!;
     }
 }
