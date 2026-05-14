@@ -13,6 +13,7 @@ namespace MiApp.Repository.Repositorio.Workflow.usuario
     public interface IUsuarioWorkflowR {
         Task<AppResponse<UsuarioWorkflow>> SolicitaEstructuraUserWorkflow(string user,string defaultDbAlias);
         Task<AppResponse<UsuarioWorkflow>> SolicitaEstructuraIdUsuarioWorkflowId(int idUsuarioWorkflow,string defaultDbAlias);
+        Task<AppResponse<byte[]>> SolicitaFirmaUsuarioWorkflowAsync(int idUsuarioWorkflow, string defaultDbAlias);
     }
     public class UsuarioWorkflowR: IUsuarioWorkflowR
     {
@@ -158,6 +159,79 @@ namespace MiApp.Repository.Repositorio.Workflow.usuario
                     Data = null,
                     Meta = AppMetaBuilder.Build(resultado, 1, 1,
                         "GestorModuloR.SolicitaEstructuraIdUsuarioWorkflow", "")
+                };
+            }
+        }
+
+        public async Task<AppResponse<byte[]>> SolicitaFirmaUsuarioWorkflowAsync(int idUsuarioWorkflow, string defaultDbAlias)
+        {
+            var resultado = new QueryResult<UsuarioWorkflow>();
+
+            try
+            {
+                if (idUsuarioWorkflow <= 0)
+                {
+                    return new AppResponse<byte[]>
+                    {
+                        Success = false,
+                        Message = "IdUsuarioWorkflow requerido.",
+                        ErrorMessage = "IdUsuarioWorkflow requerido.",
+                        Data = null
+                    };
+                }
+
+                var queryOptions = new QueryOptions
+                {
+                    TableName = "usuario_workflow",
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "idU_suario", idUsuarioWorkflow }
+                    },
+                    Columns = new List<string>
+                    {
+                        "idU_suario",
+                        "Firma_Usuario"
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+
+                var resultadoD = await _DaperCrudEngine.GetAllAsync<UsuarioWorkflow>(queryOptions);
+                var row = resultadoD.Data?.FirstOrDefault();
+
+                if (!resultadoD.Success || row == null)
+                {
+                    return new AppResponse<byte[]>
+                    {
+                        Success = false,
+                        Message = "Ups, no encontramos tu usuario.",
+                        ErrorMessage = resultadoD.Message,
+                        Data = null,
+                        Meta = AppMetaBuilder.Build(resultadoD, 1, 1,
+                            "UsuarioWorkflowR.SolicitaFirmaUsuarioWorkflowAsync", "")
+                    };
+                }
+
+                return new AppResponse<byte[]>
+                {
+                    Success = true,
+                    Message = "YES",
+                    ErrorMessage = "YES",
+                    Data = row.Firma_Usuario,
+                    Meta = AppMetaBuilder.Build(resultadoD, 1, 1,
+                        "UsuarioWorkflowR.SolicitaFirmaUsuarioWorkflowAsync", "")
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<byte[]>
+                {
+                    Success = false,
+                    Message = "Error consultando firma usuario workflow.",
+                    ErrorMessage = ex.Message,
+                    Data = null,
+                    Meta = AppMetaBuilder.Build(resultado, 1, 1,
+                        "UsuarioWorkflowR.SolicitaFirmaUsuarioWorkflowAsync", "")
                 };
             }
         }
