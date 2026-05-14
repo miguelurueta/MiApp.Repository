@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental;
@@ -11,6 +13,19 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
     {
         Task<int> InsertAsync(
             GabineteInsertModel model,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> UpdateByIdAsync(
+            string nombreGabinete,
+            long idAlmacen,
+            IReadOnlyDictionary<string, object?> values,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<string?> GetTipoDocumentoByIdAsync(
+            string nombreGabinete,
+            long idAlmacen,
             IDbConnection connection,
             IDbTransaction transaction);
     }
@@ -79,7 +94,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 throw new StorageTransactionException("Paginas inválidas");
             }
 
-            if (model.TipoDocumento <= 0)
+            // Legacy DocuArchi usa códigos negativos en DBT (ESTADO_NORMAL de DA_EXTENSION).
+            // Solo se considera inválido cuando llega 0 (sin clasificación efectiva).
+            if (model.TipoDocumento == 0)
             {
                 throw new StorageTransactionException("TipoDocumento inválido");
             }
@@ -184,6 +201,124 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             return rows;
         }
 
+        public async Task<int> UpdateByIdAsync(
+            string nombreGabinete,
+            long idAlmacen,
+            IReadOnlyDictionary<string, object?> values,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new StorageTransactionException("NombreGabinete requerido");
+            }
+
+            if (!SqlIdentifierRegex.IsMatch(nombreGabinete))
+            {
+                throw new StorageTransactionException("NombreGabinete inválido");
+            }
+
+            if (idAlmacen <= 0)
+            {
+                throw new StorageTransactionException("IdAlmacen inválido");
+            }
+
+            if (values == null || values.Count == 0)
+            {
+                return 0;
+            }
+
+            if (connection == null)
+            {
+                throw new StorageTransactionException("Connection requerida");
+            }
+
+            if (transaction == null)
+            {
+                throw new StorageTransactionException("Transaction requerida");
+            }
+
+            if (connection.State != ConnectionState.Open)
+            {
+                throw new StorageTransactionException("Connection no está abierta");
+            }
+
+            foreach (var key in values.Keys)
+            {
+                if (string.IsNullOrWhiteSpace(key) || !SqlIdentifierRegex.IsMatch(key))
+                {
+                    throw new StorageTransactionException($"Columna dinámica inválida: {key}");
+                }
+            }
+
+            var updateResult = await _dapperCrudEngine.UpdateBeginTransAsync(
+                new QueryOptions
+                {
+                    TableName = nombreGabinete,
+                    DefaultAlias = string.Empty,
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID"] = idAlmacen
+                    },
+                    UpdateValues = values.ToDictionary(k => k.Key, v => v.Value)
+                },
+                connection,
+                transaction,
+                "StorageTransactionCoordinator");
+
+            if (!updateResult.Success)
+            {
+                throw new StorageTransactionException(updateResult.ErrorMessage);
+            }
+
+            return updateResult.TotalRecords ?? 0;
+        }
+
+        public async Task<string?> GetTipoDocumentoByIdAsync(
+            string nombreGabinete,
+            long idAlmacen,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new StorageTransactionException("NombreGabinete requerido");
+            }
+
+            if (!SqlIdentifierRegex.IsMatch(nombreGabinete))
+            {
+                throw new StorageTransactionException("NombreGabinete inválido");
+            }
+
+            if (idAlmacen <= 0)
+            {
+                throw new StorageTransactionException("IdAlmacen inválido");
+            }
+
+            var result = await _dapperCrudEngine.GetAllBeginTransAsync<GabineteTipoDocumentoRow>(
+                new QueryOptions
+                {
+                    TableName = nombreGabinete,
+                    DefaultAlias = string.Empty,
+                    Columns = ["TIPODOCUMENTO AS TipoDocumento"],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID"] = idAlmacen
+                    },
+                    Limit = 1
+                },
+                connection,
+                transaction,
+                false);
+
+            if (!result.Success)
+            {
+                throw new StorageTransactionException(result.ErrorMessage);
+            }
+
+            return result.Data.FirstOrDefault()?.TipoDocumento?.Trim();
+        }
+
         private static void AddColumn(
             HashSet<string> columnasUnicas,
             List<CampoParameterRegla> campos,
@@ -207,6 +342,11 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             });
 
             reglas[nombre] = valor ?? null!;
+        }
+
+        private sealed class GabineteTipoDocumentoRow
+        {
+            public string? TipoDocumento { get; init; }
         }
     }
 }
