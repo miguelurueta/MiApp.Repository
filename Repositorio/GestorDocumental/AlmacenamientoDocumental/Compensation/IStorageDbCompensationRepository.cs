@@ -24,6 +24,11 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             IDbConnection connection,
             IDbTransaction transaction);
 
+        Task<bool> DeleteIndiceElectronicoAsync(
+            long? idRegistroProduccionDocumental,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
         Task<bool> DeleteWorkflowLogAsync(
             long idAlmacen,
             bool workflowLogInserted,
@@ -200,6 +205,39 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             }
 
             return true;
+        }
+
+        public async Task<bool> DeleteIndiceElectronicoAsync(
+            long? idRegistroProduccionDocumental,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            ValidateConnection(connection, transaction);
+
+            if (!idRegistroProduccionDocumental.HasValue || idRegistroProduccionDocumental.Value <= 0)
+            {
+                return false;
+            }
+
+            var deleteResult = await _dapperCrudEngine.DeleteBeginTransAsync<object>(
+                new QueryOptions
+                {
+                    TableName = "ra_cert_indice_expediente",
+                    DefaultAlias = string.Empty,
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["registro_producion_documental_ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idRegistroProduccionDocumental.Value
+                    }
+                },
+                connection,
+                transaction);
+
+            if (!deleteResult.Success)
+            {
+                throw new StorageTransactionException(deleteResult.ErrorMessage);
+            }
+
+            return (deleteResult.TotalRecords ?? 0) > 0;
         }
 
         public async Task<bool> DeleteWorkflowLogAsync(
