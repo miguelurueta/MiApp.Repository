@@ -2,20 +2,21 @@ using System.Data;
 using Microsoft.Extensions.Logging;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Exceptions;
-using MiApp.Repository.DataAccess;
+using MiApp.Models.Models.GestorDocumental.Common.Audit;
+using MiApp.Repository.Repositorio.GestorDocumental.Common.Audit;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental.Workflow
 {
     public sealed class WorkflowStorageLogRepository : IWorkflowStorageLogRepository
     {
-        private readonly IDapperCrudEngine _dapperCrudEngine;
+        private readonly ILogDocuarchiRepository _logDocuarchiRepository;
         private readonly ILogger<WorkflowStorageLogRepository> _logger;
 
         public WorkflowStorageLogRepository(
-            IDapperCrudEngine dapperCrudEngine,
+            ILogDocuarchiRepository logDocuarchiRepository,
             ILogger<WorkflowStorageLogRepository> logger)
         {
-            _dapperCrudEngine = dapperCrudEngine;
+            _logDocuarchiRepository = logDocuarchiRepository;
             _logger = logger;
         }
 
@@ -24,66 +25,56 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             IDbConnection connection,
             IDbTransaction transaction)
         {
-            if (model == null)
+            try
             {
-                throw new StorageTransactionException("WorkflowStorageLogModel requerido");
-            }
-
-            ValidateConnection(connection, transaction);
-            ValidateModel(model);
-
-            var campos = new List<CampoParameterRegla>();
-            var reglas = new Dictionary<string, object>();
-
-            AddColumn(campos, reglas, "id_tran", model.IdTran);
-            AddColumn(campos, reglas, "desc_op", model.DescOp);
-            AddColumn(campos, reglas, "USER_OPER", model.UserOper);
-            AddColumn(campos, reglas, "DATE_TRANS", model.DateTrans);
-            AddColumn(campos, reglas, "RUT_DOCU", model.RutDocu);
-            AddColumn(campos, reglas, "MODULO_REGISTRO", model.ModuloRegistro);
-            AddColumn(campos, reglas, "GABINETE", model.Gabinete);
-            AddColumn(campos, reglas, "CAMPOS", model.Campos);
-            AddColumn(campos, reglas, "IP_TRANS", model.IpTrans);
-            AddColumn(campos, reglas, "HORA_REGISTRO", model.HoraRegistro);
-            AddColumn(campos, reglas, "RADICADO", model.Radicado);
-            AddColumn(campos, reglas, "ID_TAREA_WF", model.IdTareaWorkflow);
-            AddColumn(campos, reglas, "ID_RUTA_WF", model.IdRutaWorkflow);
-            AddColumn(campos, reglas, "USER_PROPIETARIO", model.UserPropietario);
-            AddColumn(campos, reglas, "TIPOLOGIA_DOCUMENTAL", model.TipologiaDocumental);
-
-            var result = await _dapperCrudEngine.InsertBeginTrandAsync(
-                new QueryOptions
+                if (model == null)
                 {
-                    TableName = "logdocuarchi",
-                    DefaultAlias = string.Empty,
-                    CampoParameterRegla = campos,
-                    ReglasValidacionCampo = reglas
-                },
-                entity: new object(),
-                Usuario: "StorageTransactionCoordinator",
-                conn: connection,
-                trans: transaction,
-                returnKey: false);
+                    throw new StorageTransactionException("WorkflowStorageLogModel requerido");
+                }
 
-            if (!result.Success)
-            {
-                throw new StorageTransactionException(result.ErrorMessage);
+                ValidateConnection(connection, transaction);
+                ValidateModel(model);
+
+                var rows = await _logDocuarchiRepository.InsertBeginTransAsync(
+                    new LogDocuarchiEntryModel
+                    {
+                        IdTran = model.IdTran,
+                        DescOp = model.DescOp,
+                        UserOper = model.UserOper,
+                        DateTrans = model.DateTrans,
+                        RutDocu = model.RutDocu,
+                        ModuloRegistro = model.ModuloRegistro,
+                        Gabinete = model.Gabinete,
+                        Campos = model.Campos,
+                        IpTrans = model.IpTrans,
+                        HoraRegistro = model.HoraRegistro,
+                        Radicado = model.Radicado,
+                        IdTareaWorkflow = model.IdTareaWorkflow,
+                        IdRutaWorkflow = model.IdRutaWorkflow,
+                        UserPropietario = model.UserPropietario,
+                        TipologiaDocumental = model.TipologiaDocumental
+                    },
+                    connection,
+                    transaction,
+                    "StorageTransactionCoordinator");
+
+                _logger.LogInformation(
+                    "workflow log insertado idTran={IdTran} idTareaWorkflow={IdTareaWorkflow} idRutaWorkflow={IdRutaWorkflow} gabinete={Gabinete}",
+                    model.IdTran,
+                    model.IdTareaWorkflow,
+                    model.IdRutaWorkflow,
+                    model.Gabinete);
+
+                return rows;
             }
-
-            var rows = result.TotalRecords ?? 0;
-            if (rows != 1)
+            catch (StorageTransactionException)
             {
-                throw new StorageTransactionException("No se insertó log workflow en logdocuarchi");
+                throw;
             }
-
-            _logger.LogInformation(
-                "workflow log insertado idTran={IdTran} idTareaWorkflow={IdTareaWorkflow} idRutaWorkflow={IdRutaWorkflow} gabinete={Gabinete}",
-                model.IdTran,
-                model.IdTareaWorkflow,
-                model.IdRutaWorkflow,
-                model.Gabinete);
-
-            return rows;
+            catch (Exception ex)
+            {
+                throw new StorageTransactionException($"InsertAsync workflow log error: {ex.Message}");
+            }
         }
 
         private static void ValidateConnection(IDbConnection connection, IDbTransaction transaction)
@@ -157,23 +148,5 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             }
         }
 
-        private static void AddColumn(
-            List<CampoParameterRegla> campos,
-            Dictionary<string, object> reglas,
-            string nombre,
-            object? valor)
-        {
-            campos.Add(new CampoParameterRegla
-            {
-                Nombre = nombre,
-                CampoTipo = new CampoTipo
-                {
-                    Tipo = "object",
-                    EsUnico = false
-                }
-            });
-
-            reglas[nombre] = valor ?? null!;
-        }
     }
 }
