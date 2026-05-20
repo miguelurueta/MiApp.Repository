@@ -3,6 +3,7 @@ using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.GestorDocumental.PermisosVisorPdf;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Repository.DataAccess;
+using MiApp.Repository.Repositorio.DataAccess;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.PermisosVisorPdf
 {
@@ -17,10 +18,12 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.PermisosVisorPdf
     {
         private static readonly Regex SafeCodeRegex = new("^[A-Za-z0-9_\\.]+$", RegexOptions.Compiled);
         private readonly IDapperCrudEngine _engine;
+        private readonly IDbConnectionFactory _dbConnectionFactory;
 
-        public PermisosVisorPdfRepository(IDapperCrudEngine engine)
+        public PermisosVisorPdfRepository(IDapperCrudEngine engine, IDbConnectionFactory dbConnectionFactory)
         {
             _engine = engine;
+            _dbConnectionFactory = dbConnectionFactory;
         }
 
         public async Task<AppResponses<VisorPdfPermissionsResponseDto>> GetEffectivePermissionsAsync(string codigoImpl, int idUsuario, string defaultDbAlias)
@@ -166,101 +169,131 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.PermisosVisorPdf
                 var codeToId = catalog.data.ToDictionary(x => x.CodigoPermiso, x => x.IdPermiso, StringComparer.OrdinalIgnoreCase);
                 var processed = 0;
 
-                foreach (var item in overrides)
+                using var conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                using var trans = conn.BeginTransaction();
+                try
                 {
-                    if (item == null || string.IsNullOrWhiteSpace(item.CodigoPermiso))
+                    foreach (var item in overrides)
                     {
-                        continue;
-                    }
-
-                    if (!codeToId.TryGetValue(item.CodigoPermiso.Trim(), out var idPerm))
-                    {
-                        continue;
-                    }
-
-                    if (item.Permitido is not (0 or 1))
-                    {
-                        continue;
-                    }
-
-                    var exists = await _engine.GetAllAsync<UserOverrideRow>(new QueryOptions
-                    {
-                        TableName = "ra_vis_per_usuario_override",
-                        DefaultAlias = defaultDbAlias.Trim(),
-                        Columns = ["id_usuario", "id_impl", "id_perm"],
-                        Filters = new Dictionary<string, object>
+                        if (item == null || string.IsNullOrWhiteSpace(item.CodigoPermiso))
                         {
-                            ["id_usuario"] = idUsuario,
-                            ["id_impl"] = implId,
-                            ["id_perm"] = idPerm
-                        },
-                        Limit = 1
-                    });
+                            continue;
+                        }
 
-                    if (exists.Success && exists.Data.Any())
-                    {
-                        var updResult = await _engine.UpdateDynamicWithValidationAsync(new QueryOptions
+                        if (!codeToId.TryGetValue(item.CodigoPermiso.Trim(), out var idPerm))
+                        {
+                            continue;
+                        }
+
+                        if (item.Permitido is not (0 or 1))
+                        {
+                            continue;
+                        }
+
+                        var exists = await _engine.GetAllBeginTransAsync<UserOverrideRow>(new QueryOptions
                         {
                             TableName = "ra_vis_per_usuario_override",
                             DefaultAlias = defaultDbAlias.Trim(),
+                            Columns = ["id_usuario", "id_impl", "id_perm"],
                             Filters = new Dictionary<string, object>
                             {
                                 ["id_usuario"] = idUsuario,
                                 ["id_impl"] = implId,
                                 ["id_perm"] = idPerm
                             },
-                            CampoParameterRegla =
-                            [
-                                BuildField("permitido"),
-                                BuildField("motivo"),
-                                BuildField("estado")
-                            ],
-                            ReglasValidacionCampo = new Dictionary<string, object>
-                            {
-                                ["permitido"] = item.Permitido,
-                                ["motivo"] = (object?)(item.Motivo ?? string.Empty) ?? string.Empty,
-                                ["estado"] = 1
-                            }
-                        }, "PermisosVisorPdfRepository");
+                            Limit = 1
+                        }, conn, trans, OptionForUpdate: true);
 
-                        if (!updResult.Success)
+                        if (!exists.Success)
                         {
-                            return ErrorOperation("upsert", updResult.ErrorMessage);
+                            trans.Rollback();
+                            return ErrorOperation("upsert", exists.ErrorMessage);
                         }
+
+                        if (exists.Data.Any())
+                        {
+                            var updResult = await _engine.UpdateBeginTransAsync(new QueryOptions
+                            {
+                                TableName = "ra_vis_per_usuario_override",
+                                DefaultAlias = defaultDbAlias.Trim(),
+                                Filters = new Dictionary<string, object>
+                                {
+                                    ["id_usuario"] = idUsuario,
+                                    ["id_impl"] = implId,
+                                    ["id_perm"] = idPerm
+                                },
+                                UpdateValues = new Dictionary<string, object?>
+                                {
+                                    ["permitido"] = item.Permitido,
+                                    ["motivo"] = item.Motivo ?? string.Empty,
+                                    ["estado"] = 1
+                                }
+                            }, conn, trans, "PermisosVisorPdfRepository");
+
+                            if (!updResult.Success)
+                            {
+                                trans.Rollback();
+                                return ErrorOperation("upsert", updResult.ErrorMessage);
+                            }
+                        }
+                        else
+                        {
+                            var insResult = await _engine.InsertBeginTrandAsync(new QueryOptions
+                            {
+                                TableName = "ra_vis_per_usuario_override",
+                                DefaultAlias = defaultDbAlias.Trim(),
+                                CampoParameterRegla =
+                                [
+                                    BuildField("id_usuario"),
+                                    BuildField("id_impl"),
+                                    BuildField("id_perm"),
+                                    BuildField("permitido"),
+                                    BuildField("motivo"),
+                                    BuildField("estado")
+                                ],
+                                ReglasValidacionCampo = new Dictionary<string, object>
+                                {
+                                    ["id_usuario"] = idUsuario,
+                                    ["id_impl"] = implId,
+                                    ["id_perm"] = idPerm,
+                                    ["permitido"] = item.Permitido,
+                                    ["motivo"] = (object?)(item.Motivo ?? string.Empty) ?? string.Empty,
+                                    ["estado"] = 1
+                                }
+                            }, new
+                            {
+                                id_usuario = idUsuario,
+                                id_impl = implId,
+                                id_perm = idPerm,
+                                permitido = item.Permitido,
+                                motivo = item.Motivo ?? string.Empty,
+                                estado = 1
+                            }, "PermisosVisorPdfRepository", conn, trans, returnKey: false);
+
+                            if (!insResult.Success)
+                            {
+                                trans.Rollback();
+                                return ErrorOperation("upsert", insResult.ErrorMessage);
+                            }
+                        }
+
+                        processed++;
                     }
-                    else
+
+                    trans.Commit();
+                }
+                catch
+                {
+                    try
                     {
-                        var insResult = await _engine.InsertDynamicWithValidationAsync(new QueryOptions
-                        {
-                            TableName = "ra_vis_per_usuario_override",
-                            DefaultAlias = defaultDbAlias.Trim(),
-                            CampoParameterRegla =
-                            [
-                                BuildField("id_usuario"),
-                                BuildField("id_impl"),
-                                BuildField("id_perm"),
-                                BuildField("permitido"),
-                                BuildField("motivo"),
-                                BuildField("estado")
-                            ],
-                            ReglasValidacionCampo = new Dictionary<string, object>
-                            {
-                                ["id_usuario"] = idUsuario,
-                                ["id_impl"] = implId,
-                                ["id_perm"] = idPerm,
-                                ["permitido"] = item.Permitido,
-                                ["motivo"] = (object?)(item.Motivo ?? string.Empty) ?? string.Empty,
-                                ["estado"] = 1
-                            }
-                        }, "PermisosVisorPdfRepository", returnKey: false);
-
-                        if (!insResult.Success)
-                        {
-                            return ErrorOperation("upsert", insResult.ErrorMessage);
-                        }
+                        trans.Rollback();
+                    }
+                    catch
+                    {
+                        // no-op
                     }
 
-                    processed++;
+                    throw;
                 }
 
                 return new AppResponses<SimpleOperationResultDto>
@@ -320,7 +353,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.PermisosVisorPdf
                     return ValidationOperation("codigoPermiso", "Permiso no encontrado");
                 }
 
-                var del = await _engine.DeleteAsync<object>(new QueryOptions
+                using var conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                using var trans = conn.BeginTransaction();
+                var del = await _engine.DeleteBeginTransAsync<object>(new QueryOptions
                 {
                     TableName = "ra_vis_per_usuario_override",
                     DefaultAlias = defaultDbAlias.Trim(),
@@ -330,12 +365,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.PermisosVisorPdf
                         ["id_impl"] = implId,
                         ["id_perm"] = perm.IdPermiso
                     }
-                });
+                }, conn, trans);
 
                 if (!del.Success)
                 {
+                    trans.Rollback();
                     return ErrorOperation("delete", del.ErrorMessage);
                 }
+                trans.Commit();
 
                 return new AppResponses<SimpleOperationResultDto>
                 {
