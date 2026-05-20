@@ -87,7 +87,7 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
                 }
 
                 await ResolveNombreGabineteAsync(rowResult.data, defaultDbAliasGabinete.Trim());
-                return rowResult;
+                return EnsureNombreGabineteRequerido(rowResult.data);
             }
             catch (Exception ex)
             {
@@ -141,7 +141,7 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
                 }
 
                 await ResolveNombreGabineteAsync(rowResult.data, defaultDbAliasGabinete.Trim());
-                return rowResult;
+                return EnsureNombreGabineteRequerido(rowResult.data);
             }
             catch (Exception ex)
             {
@@ -343,6 +343,36 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
                         Message = message
                     }
                 ]
+            };
+        }
+
+        private static AppResponses<RadicadoGabineteWorkflow> EnsureNombreGabineteRequerido(RadicadoGabineteWorkflow data)
+        {
+            if (string.IsNullOrWhiteSpace(data.NombreGabinete))
+            {
+                return new AppResponses<RadicadoGabineteWorkflow>
+                {
+                    success = false,
+                    message = "NombreGabinete requerido",
+                    data = data,
+                    errors =
+                    [
+                        new AppError
+                        {
+                            Type = "Validation",
+                            Field = "NombreGabinete",
+                            Message = "No fue posible resolver el nombre del gabinete para el documento."
+                        }
+                    ]
+                };
+            }
+
+            return new AppResponses<RadicadoGabineteWorkflow>
+            {
+                success = true,
+                message = "YES",
+                data = data,
+                errors = []
             };
         }
 
