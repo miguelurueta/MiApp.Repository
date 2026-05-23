@@ -21,9 +21,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
             "ID", "DBT", "PAG", "TIPODOCUMENTO", "ESTADO_FIRMA_DIGITAL", "ENLASE"
         };
 
+        private static readonly HashSet<string> CampoRadicadoWhitelist = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "RADICADO", "ENLASE"
+        };
+
         private static readonly HashSet<string> FilterWhitelist = new(StringComparer.OrdinalIgnoreCase)
         {
-            "ID", "DBT", "PAG", "TIPODOCUMENTO", "ESTADO_FIRMA_DIGITAL", "ENLASE"
+            "ID", "DBT", "PAG", "TIPODOCUMENTO", "ESTADO_FIRMA_DIGITAL", "ENLASE", "RADICADO"
         };
 
         private readonly IDapperCrudEngine _dapperCrudEngine;
@@ -60,24 +65,45 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
                     return Validation("NombreGabinete", "NombreGabinete invalido");
                 }
 
-                var campoRadicado = string.IsNullOrWhiteSpace(request.CampoRadicado)
-                    ? "ENLASE"
-                    : request.CampoRadicado.Trim();
-
-                if (!FilterWhitelist.Contains(campoRadicado))
+                if (string.IsNullOrWhiteSpace(request.CampoRadicado))
                 {
-                    campoRadicado = "ENLASE";
+                    return Validation("CampoRadicado", "CampoRadicado requerido");
+                }
+
+                var campoRadicado = request.CampoRadicado.Trim().ToUpperInvariant();
+                if (!CampoRadicadoWhitelist.Contains(campoRadicado))
+                {
+                    return Validation("CampoRadicado", "CampoRadicado invalido");
+                }
+
+                if (string.IsNullOrWhiteSpace(request.Radicado))
+                {
+                    return Validation("Radicado", "Radicado requerido");
+                }
+
+                var radicado = request.Radicado.Trim();
+                if (string.IsNullOrWhiteSpace(radicado))
+                {
+                    return Validation("Radicado", "Radicado requerido");
+                }
+
+                if (request.Page <= 0)
+                {
+                    return Validation("Page", "Page invalido");
+                }
+
+                if (request.PageSize <= 0)
+                {
+                    return Validation("PageSize", "PageSize invalido");
+                }
+
+                if (request.StructuredFilters == null)
+                {
+                    return Validation("StructuredFilters", "StructuredFilters requerido");
                 }
 
                 var filters = new Dictionary<string, object>();
-                var radicado = !string.IsNullOrWhiteSpace(request.Radicado)
-                    ? request.Radicado.Trim()
-                    : request.Search?.Trim() ?? string.Empty;
-
-                if (!string.IsNullOrWhiteSpace(radicado))
-                {
-                    filters[campoRadicado] = radicado;
-                }
+                filters[campoRadicado] = radicado;
 
                 if (request.StructuredFilters != null)
                 {
@@ -116,8 +142,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
                     ? "DESC"
                     : "ASC";
 
-                var page = request.Page <= 0 ? 1 : request.Page;
-                var pageSize = request.PageSize <= 0 ? 25 : Math.Min(request.PageSize, 5000);
+                var page = request.Page;
+                var pageSize = Math.Min(request.PageSize, 5000);
 
                 var queryOptions = new QueryOptions
                 {
