@@ -1,0 +1,319 @@
+using System.Text.RegularExpressions;
+using System.Linq;
+using MiApp.Repository.DataAccess;
+
+namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
+{
+    public interface IStorageDeleteLookupRepository
+    {
+        Task<bool> ExistsGabineteInSystem1Async(string nombreGabinete, string defaultDbAlias);
+        Task<StorageDeleteLookupModel?> GetLatestLogByIdAndGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
+        Task<int> CountSignedVersionsAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
+        Task<bool> HasExpedienteLinkAsync(long idAlmacen, string defaultDbAlias);
+        Task<bool> IsAnyLinkedExpedienteClosedAsync(long idAlmacen, string defaultDbAlias);
+    }
+
+    public sealed class StorageDeleteLookupRepository : IStorageDeleteLookupRepository
+    {
+        private static readonly Regex SqlIdentifierRegex = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
+        private readonly IDapperCrudEngine _engine;
+
+        public StorageDeleteLookupRepository(IDapperCrudEngine engine)
+        {
+            _engine = engine;
+        }
+
+        public async Task<bool> ExistsGabineteInSystem1Async(string nombreGabinete, string defaultDbAlias)
+        {
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<System1GabineteRow>(
+                new QueryOptions
+                {
+                    TableName = "system1",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "id_gabinete AS IdGabinete"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["nombre"] = gabinete
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.Any();
+        }
+
+        public async Task<StorageDeleteLookupModel?> GetLatestLogByIdAndGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteLookupModel>(
+                new QueryOptions
+                {
+                    TableName = "logdocuarchi",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "GABINETE AS NombreGabinete",
+                        "USER_PROPIETARIO AS UsuarioPropietario",
+                        "ID_TAREA_WF AS IdTareaWorkflow",
+                        "ID_RUTA_WF AS IdRutaWorkflow",
+                        "DESC_OP AS LastOperation"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["id_tran"] = idAlmacen,
+                        ["gabinete"] = gabinete
+                    },
+                    OrderByFields =
+                    [
+                        new OrderByField { Column = "DATE_TRANS", Direction = "DESC" },
+                        new OrderByField { Column = "HORA_REGISTRO", Direction = "DESC" }
+                    ],
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.FirstOrDefault();
+        }
+
+        public async Task<int> CountSignedVersionsAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteSignedVersionRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_cert_registro_certificado_archivo",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "id_registro_certificado_archivo AS IdRegistro"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["id_archivo"] = idAlmacen,
+                        ["nombre_gabinete"] = gabinete
+                    },
+                    Limit = 2
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.Count();
+        }
+
+        public async Task<bool> HasExpedienteLinkAsync(long idAlmacen, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteExpedienteRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_cert_indice_expediente",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "id_cert_indice_expediente AS IdCertIndiceExpediente"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["registro_producion_documental_ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idAlmacen
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.Any();
+        }
+
+        public async Task<bool> IsAnyLinkedExpedienteClosedAsync(long idAlmacen, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var linkedResult = await _engine.GetAllAsync<StorageDeleteExpedienteLinkRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_cert_indice_expediente",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "expediente_archivo_ID_EXPEDIENTE AS IdExpediente"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["registro_producion_documental_ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idAlmacen
+                    }
+                });
+
+            if (linkedResult == null || !linkedResult.Success)
+            {
+                throw new InvalidOperationException(linkedResult?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            var expedienteIds = linkedResult.Data
+                .Select(x => x.IdExpediente)
+                .Where(x => x > 0)
+                .Distinct()
+                .ToList();
+
+            if (expedienteIds.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var expedienteId in expedienteIds)
+            {
+                var expedienteResult = await _engine.GetAllAsync<StorageDeleteExpedienteStateRow>(
+                    new QueryOptions
+                    {
+                        TableName = "expediente_archivo",
+                        DefaultAlias = defaultDbAlias.Trim(),
+                        Columns =
+                        [
+                            "ESTADO_EXPEDIENTE AS EstadoExpediente"
+                        ],
+                        Filters = new Dictionary<string, object>
+                        {
+                            ["ID_EXPEDIENTE"] = expedienteId
+                        },
+                        Limit = 1
+                    });
+
+                if (expedienteResult == null || !expedienteResult.Success)
+                {
+                    throw new InvalidOperationException(expedienteResult?.ErrorMessage ?? "Sin respuesta del motor de datos");
+                }
+
+                var expedienteState = expedienteResult.Data.FirstOrDefault();
+                if (expedienteState != null && expedienteState.EstadoExpediente != 1)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    public sealed class StorageDeleteLookupModel
+    {
+        public string NombreGabinete { get; set; } = string.Empty;
+        public string? UsuarioPropietario { get; set; }
+        public int IdTareaWorkflow { get; set; }
+        public int IdRutaWorkflow { get; set; }
+        public string? LastOperation { get; set; }
+    }
+
+    public sealed class StorageDeleteSignedVersionRow
+    {
+        public long IdRegistro { get; set; }
+    }
+
+    public sealed class StorageDeleteExpedienteRow
+    {
+        public long IdCertIndiceExpediente { get; set; }
+    }
+
+    public sealed class StorageDeleteExpedienteLinkRow
+    {
+        public int IdExpediente { get; set; }
+    }
+
+    public sealed class StorageDeleteExpedienteStateRow
+    {
+        public int EstadoExpediente { get; set; }
+    }
+
+    public sealed class System1GabineteRow
+    {
+        public long IdGabinete { get; set; }
+    }
+}
