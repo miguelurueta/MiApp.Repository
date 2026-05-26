@@ -18,6 +18,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         Task<long?> GetInventarioIdByDocumentAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias);
         Task<string?> GetRadicadoByInventarioIdAsync(long idInventario, string defaultDbAlias);
         Task<string?> GetGabineteOwnerByIdAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias);
+        Task<long?> GetSharedDocumentRecordIdByImageAndGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
+        Task<bool> ExistsSharedDocumentRecordAsync(long idRegistroDocumentoCompartido, string defaultDbAlias);
     }
 
     public sealed class StorageDeleteLookupRepository : IStorageDeleteLookupRepository
@@ -595,6 +597,90 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
 
             return result.Data.FirstOrDefault()?.UsuarioPropietarioGabinete;
         }
+
+        public async Task<long?> GetSharedDocumentRecordIdByImageAndGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteSharedRelationRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_cd_doumentos_gabinete_compartidos",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "RA_CD_DOCUMENTOS_COMPARTIDOS_ID_RA_CD_DOCUMENTOS_COMPARTIDOS AS SharedRecordId"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_IMAGEN"] = idAlmacen,
+                        ["NOMBRE_GABINETE"] = gabinete
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.FirstOrDefault()?.SharedRecordId;
+        }
+
+        public async Task<bool> ExistsSharedDocumentRecordAsync(long idRegistroDocumentoCompartido, string defaultDbAlias)
+        {
+            if (idRegistroDocumentoCompartido <= 0)
+            {
+                throw new ArgumentException("IdRegistroDocumentoCompartido invalido", nameof(idRegistroDocumentoCompartido));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteSharedRecordRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_cd_documentos_compartidos",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "ID_RA_CD_DOCUMENTOS_COMPARTIDOS AS IdSharedRecord"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_RA_CD_DOCUMENTOS_COMPARTIDOS"] = idRegistroDocumentoCompartido
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.Any();
+        }
     }
 
     public sealed class StorageDeleteLookupModel
@@ -655,5 +741,15 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
     {
         public int EliminarRegistro { get; set; }
         public int MasterEliminarRegistro { get; set; }
+    }
+
+    public sealed class StorageDeleteSharedRelationRow
+    {
+        public long? SharedRecordId { get; set; }
+    }
+
+    public sealed class StorageDeleteSharedRecordRow
+    {
+        public long IdSharedRecord { get; set; }
     }
 }
