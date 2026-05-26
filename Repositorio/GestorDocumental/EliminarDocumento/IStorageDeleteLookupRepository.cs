@@ -11,6 +11,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         Task<int> CountSignedVersionsAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
         Task<bool> HasExpedienteLinkAsync(long idAlmacen, string defaultDbAlias);
         Task<bool> IsAnyLinkedExpedienteClosedAsync(long idAlmacen, string defaultDbAlias);
+        Task<bool> HasMasterDeleteByGabineteAsync(long usuarioId, string nombreGabinete, string defaultDbAlias);
+        Task<long?> GetInventarioIdByDocumentAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias);
+        Task<string?> GetRadicadoByInventarioIdAsync(long idInventario, string defaultDbAlias);
     }
 
     public sealed class StorageDeleteLookupRepository : IStorageDeleteLookupRepository
@@ -281,6 +284,138 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
 
             return false;
         }
+
+        public async Task<bool> HasMasterDeleteByGabineteAsync(long usuarioId, string nombreGabinete, string defaultDbAlias)
+        {
+            if (usuarioId <= 0)
+            {
+                throw new ArgumentException("UsuarioId invalido", nameof(usuarioId));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteMasterDeleteRow>(
+                new QueryOptions
+                {
+                    TableName = "permisos_usuarios_gabinetes",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "MASTER_ELIMINAR_REGISTRO AS MasterEliminarRegistro"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["USUARIOS_DA_Clave_Usuario"] = usuarioId,
+                        ["NOMBRE_GABINETE"] = gabinete
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            var data = result.Data.FirstOrDefault();
+            return data != null && data.MasterEliminarRegistro == 1;
+        }
+
+        public async Task<long?> GetInventarioIdByDocumentAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteInventarioRow>(
+                new QueryOptions
+                {
+                    TableName = gabinete,
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "ID_INVENTARIO_DOCUMENTAL AS IdInventarioDocumental"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID"] = idAlmacen
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.FirstOrDefault()?.IdInventarioDocumental;
+        }
+
+        public async Task<string?> GetRadicadoByInventarioIdAsync(long idInventario, string defaultDbAlias)
+        {
+            if (idInventario <= 0)
+            {
+                throw new ArgumentException("IdInventario invalido", nameof(idInventario));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteRadicadoRow>(
+                new QueryOptions
+                {
+                    TableName = "registro_producion_documental",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "RADICADO_DOCUMENTO AS RadicadoDocumento"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idInventario
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.FirstOrDefault()?.RadicadoDocumento;
+        }
     }
 
     public sealed class StorageDeleteLookupModel
@@ -315,5 +450,20 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
     public sealed class System1GabineteRow
     {
         public long IdGabinete { get; set; }
+    }
+
+    public sealed class StorageDeleteMasterDeleteRow
+    {
+        public int MasterEliminarRegistro { get; set; }
+    }
+
+    public sealed class StorageDeleteInventarioRow
+    {
+        public long? IdInventarioDocumental { get; set; }
+    }
+
+    public sealed class StorageDeleteRadicadoRow
+    {
+        public string? RadicadoDocumento { get; set; }
     }
 }
