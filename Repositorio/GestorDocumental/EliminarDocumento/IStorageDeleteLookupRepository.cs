@@ -20,6 +20,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         Task<string?> GetGabineteOwnerByIdAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias);
         Task<long?> GetSharedDocumentRecordIdByImageAndGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
         Task<bool> ExistsSharedDocumentRecordAsync(long idRegistroDocumentoCompartido, string defaultDbAlias);
+        Task<long?> GetProduccionRecordIdByDocumentoGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
+        Task<string?> GetRadicadoByProduccionRecordIdAsync(long idRegistroProduccionDocumental, string defaultDbAlias);
     }
 
     public sealed class StorageDeleteLookupRepository : IStorageDeleteLookupRepository
@@ -681,6 +683,90 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
 
             return result.Data.Any();
         }
+
+        public async Task<long?> GetProduccionRecordIdByDocumentoGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteProduccionRecordRow>(
+                new QueryOptions
+                {
+                    TableName = "registro_producion_documental",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "ID_REGISTRO_PRODUCION_DOCUMENTAL AS IdRegistroProduccionDocumental"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_DOCUMENTO_DOCUARCHI_ALMACEN"] = idAlmacen,
+                        ["NOMBRE_GABINETE"] = gabinete
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.FirstOrDefault()?.IdRegistroProduccionDocumental;
+        }
+
+        public async Task<string?> GetRadicadoByProduccionRecordIdAsync(long idRegistroProduccionDocumental, string defaultDbAlias)
+        {
+            if (idRegistroProduccionDocumental <= 0)
+            {
+                throw new ArgumentException("IdRegistroProduccionDocumental invalido", nameof(idRegistroProduccionDocumental));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteProduccionRadicadoRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_pro_relacion_rad_interno",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "RADICADO AS Radicado"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["registro_producion_documental_ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idRegistroProduccionDocumental
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.FirstOrDefault()?.Radicado;
+        }
     }
 
     public sealed class StorageDeleteLookupModel
@@ -751,5 +837,15 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
     public sealed class StorageDeleteSharedRecordRow
     {
         public long IdSharedRecord { get; set; }
+    }
+
+    public sealed class StorageDeleteProduccionRecordRow
+    {
+        public long? IdRegistroProduccionDocumental { get; set; }
+    }
+
+    public sealed class StorageDeleteProduccionRadicadoRow
+    {
+        public string? Radicado { get; set; }
     }
 }
