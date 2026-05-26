@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Linq;
+using MiApp.Models.Models.GestorDocumental.EliminarDocumento;
 using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
@@ -12,6 +13,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         Task<bool> HasExpedienteLinkAsync(long idAlmacen, string defaultDbAlias);
         Task<bool> IsAnyLinkedExpedienteClosedAsync(long idAlmacen, string defaultDbAlias);
         Task<bool> HasMasterDeleteByGabineteAsync(long usuarioId, string nombreGabinete, string defaultDbAlias);
+        Task<StorageGabineteDeletePermission?> GetGroupGabineteDeletePermissionAsync(int idGrupoDocuarchi, string nombreGabinete, string defaultDbAlias);
+        Task<StorageGabineteDeletePermission?> GetUserGabineteDeletePermissionAsync(long idUsuarioDa, string nombreGabinete, string defaultDbAlias);
         Task<long?> GetInventarioIdByDocumentAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias);
         Task<string?> GetRadicadoByInventarioIdAsync(long idInventario, string defaultDbAlias);
         Task<string?> GetGabineteOwnerByIdAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias);
@@ -335,6 +338,134 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             return data != null && data.MasterEliminarRegistro == 1;
         }
 
+        public async Task<StorageGabineteDeletePermission?> GetGroupGabineteDeletePermissionAsync(
+            int idGrupoDocuarchi,
+            string nombreGabinete,
+            string defaultDbAlias)
+        {
+            if (idGrupoDocuarchi <= 0)
+            {
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteGabinetePermissionRow>(
+                new QueryOptions
+                {
+                    TableName = "permisos_grupos_gabinetes",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "ELIMINAR_REGISTRO AS EliminarRegistro",
+                        "MASTER_ELIMINAR_REGISTRO AS MasterEliminarRegistro"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["GRUPOS_DA_Clave_Grupo"] = idGrupoDocuarchi,
+                        ["NOMBRE_GABINETE"] = gabinete
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            var row = result.Data.FirstOrDefault();
+            if (row == null)
+            {
+                return null;
+            }
+
+            return new StorageGabineteDeletePermission
+            {
+                HasRow = true,
+                EliminarRegistro = row.EliminarRegistro == 1,
+                MasterEliminarRegistro = row.MasterEliminarRegistro == 1,
+                Source = "GROUP"
+            };
+        }
+
+        public async Task<StorageGabineteDeletePermission?> GetUserGabineteDeletePermissionAsync(
+            long idUsuarioDa,
+            string nombreGabinete,
+            string defaultDbAlias)
+        {
+            if (idUsuarioDa <= 0)
+            {
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteGabinetePermissionRow>(
+                new QueryOptions
+                {
+                    TableName = "permisos_usuarios_gabinetes",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "ELIMINAR_REGISTRO AS EliminarRegistro",
+                        "MASTER_ELIMINAR_REGISTRO AS MasterEliminarRegistro"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["USUARIOS_DA_Clave_Usuario"] = idUsuarioDa,
+                        ["NOMBRE_GABINETE"] = gabinete
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            var row = result.Data.FirstOrDefault();
+            if (row == null)
+            {
+                return null;
+            }
+
+            return new StorageGabineteDeletePermission
+            {
+                HasRow = true,
+                EliminarRegistro = row.EliminarRegistro == 1,
+                MasterEliminarRegistro = row.MasterEliminarRegistro == 1,
+                Source = "USER"
+            };
+        }
+
         public async Task<long?> GetInventarioIdByDocumentAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias)
         {
             if (idAlmacen <= 0)
@@ -518,5 +649,11 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
     public sealed class StorageDeleteGabineteOwnerRow
     {
         public string? UsuarioPropietarioGabinete { get; set; }
+    }
+
+    public sealed class StorageDeleteGabinetePermissionRow
+    {
+        public int EliminarRegistro { get; set; }
+        public int MasterEliminarRegistro { get; set; }
     }
 }
