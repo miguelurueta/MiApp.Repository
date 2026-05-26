@@ -14,6 +14,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         Task<bool> HasMasterDeleteByGabineteAsync(long usuarioId, string nombreGabinete, string defaultDbAlias);
         Task<long?> GetInventarioIdByDocumentAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias);
         Task<string?> GetRadicadoByInventarioIdAsync(long idInventario, string defaultDbAlias);
+        Task<string?> GetGabineteOwnerByIdAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias);
     }
 
     public sealed class StorageDeleteLookupRepository : IStorageDeleteLookupRepository
@@ -416,6 +417,53 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
 
             return result.Data.FirstOrDefault()?.RadicadoDocumento;
         }
+
+        public async Task<string?> GetGabineteOwnerByIdAsync(string nombreGabinete, long idAlmacen, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteGabineteOwnerRow>(
+                new QueryOptions
+                {
+                    TableName = gabinete,
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "`USER` AS UsuarioPropietarioGabinete"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID"] = idAlmacen
+                    },
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.FirstOrDefault()?.UsuarioPropietarioGabinete;
+        }
     }
 
     public sealed class StorageDeleteLookupModel
@@ -465,5 +513,10 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
     public sealed class StorageDeleteRadicadoRow
     {
         public string? RadicadoDocumento { get; set; }
+    }
+
+    public sealed class StorageDeleteGabineteOwnerRow
+    {
+        public string? UsuarioPropietarioGabinete { get; set; }
     }
 }
