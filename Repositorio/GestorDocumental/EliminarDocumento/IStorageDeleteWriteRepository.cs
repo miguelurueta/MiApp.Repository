@@ -37,6 +37,67 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             IDbConnection connection,
             IDbTransaction transaction);
 
+        Task<int> UpdateDiskFolderPagesAsync(
+            string nombreGabinete,
+            int disco,
+            int nuevoNumPagCarp,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<StorageDeleteInventarioLinkRow?> ResolveInventarioLinkAsync(
+            long idRegistroProduccionDocumental,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> AnnulInventarioAsync(
+            long idRegistroProduccionDocumental,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> DeleteIndiceElectronicoByInventarioAsync(
+            long idRegistroProduccionDocumental,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<StorageDeleteLockedExpedienteRow?> LockExpedienteAsync(
+            int idExpediente,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> UpdateExpedienteIndiceAfterDeleteAsync(
+            StorageDeleteLockedExpedienteRow expediente,
+            int nuevoOrdenIndice,
+            int nuevaUltimaPaginaIndice,
+            int nuevoNumeroFoliosContenidos,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> UpdateExpedienteFoliosElectronicosAsync(
+            int idExpediente,
+            int numeroAnterior,
+            int nuevoTotal,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<StorageDeleteLockedUnidadRow?> LockUnidadConservacionAsync(
+            int idUnidadConservacion,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> UpdateUnidadFoliosDigitalizadosAsync(
+            int idUnidadConservacion,
+            int numeroAnterior,
+            int nuevoTotal,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> UpdateUnidadFoliosElectronicosAsync(
+            int idUnidadConservacion,
+            int numeroAnterior,
+            int nuevoTotal,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
         Task<int> InsertDeleteLogAsync(
             StorageDeleteSnapshot snapshot,
             StorageDeleteRestrictionContext context,
@@ -122,7 +183,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
                     [
                         "DISCO AS Disco",
                         "GABINETE AS NombreGabinete",
-                        "NUMERO_IMAGENES AS NumeroImagenes"
+                        "NUMERO_IMAGENES AS NumeroImagenes",
+                        "NUMPAG_CARP AS NumPagCarp"
                     ],
                     Filters = new Dictionary<string, object>
                     {
@@ -216,6 +278,364 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             return result.TotalRecords ?? 0;
         }
 
+        public async Task<int> UpdateDiskFolderPagesAsync(
+            string nombreGabinete,
+            int disco,
+            int nuevoNumPagCarp,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            ValidateConnection(connection, transaction);
+            var gabinete = NormalizeGabinete(nombreGabinete);
+
+            var result = await _engine.UpdateBeginTransAsync(
+                new QueryOptions
+                {
+                    TableName = "disco_detalle",
+                    DefaultAlias = string.Empty,
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["disco"] = disco,
+                        ["gabinete"] = gabinete
+                    },
+                    UpdateValues = new Dictionary<string, object?>
+                    {
+                        ["NUMPAG_CARP"] = nuevoNumPagCarp
+                    }
+                },
+                connection,
+                transaction,
+                "StorageDeleteWriteRepository");
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible actualizar NUMPAG_CARP");
+            }
+
+            return result.TotalRecords ?? 0;
+        }
+
+        public async Task<StorageDeleteInventarioLinkRow?> ResolveInventarioLinkAsync(
+            long idRegistroProduccionDocumental,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idRegistroProduccionDocumental <= 0)
+            {
+                throw new ArgumentException("IdRegistroProduccionDocumental invalido", nameof(idRegistroProduccionDocumental));
+            }
+
+            ValidateConnection(connection, transaction);
+
+            var result = await _engine.GetAllBeginTransAsync<StorageDeleteInventarioLinkRow>(
+                new QueryOptions
+                {
+                    TableName = "registro_producion_documental",
+                    DefaultAlias = string.Empty,
+                    Columns =
+                    [
+                        "ID_REGISTRO_PRODUCION_DOCUMENTAL AS IdRegistroProduccionDocumental",
+                        "EXPEDIENTE_ARCHIVO_ID_EXPEDIENTE AS IdExpediente",
+                        "ID_UNIDAD_CONSERVACION AS IdUnidadConservacion",
+                        "ID_TIPO_UNIDAD_DOCUMENTAL AS IdTipoUnidadDocumental",
+                        "ID_TIPO_UNIDAD_CONSERVACION AS IdTipoUnidadConservacion",
+                        "NUMERO_FOLIOS AS NumeroFolios"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idRegistroProduccionDocumental
+                    },
+                    Limit = 1,
+                    LockMode = QueryLockMode.ForUpdate
+                },
+                connection,
+                transaction,
+                false);
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible resolver vínculo inventario");
+            }
+
+            return result.Data.FirstOrDefault();
+        }
+
+        public async Task<int> AnnulInventarioAsync(
+            long idRegistroProduccionDocumental,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idRegistroProduccionDocumental <= 0)
+            {
+                throw new ArgumentException("IdRegistroProduccionDocumental invalido", nameof(idRegistroProduccionDocumental));
+            }
+
+            ValidateConnection(connection, transaction);
+
+            var result = await _engine.UpdateBeginTransAsync(
+                new QueryOptions
+                {
+                    TableName = "registro_producion_documental",
+                    DefaultAlias = string.Empty,
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idRegistroProduccionDocumental
+                    },
+                    UpdateValues = new Dictionary<string, object?>
+                    {
+                        ["ESTADO_ELIMINA_PRODUCION_DOCUMENTAL"] = 1
+                    }
+                },
+                connection,
+                transaction,
+                "StorageDeleteWriteRepository");
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible anular inventario");
+            }
+
+            return result.TotalRecords ?? 0;
+        }
+
+        public async Task<int> DeleteIndiceElectronicoByInventarioAsync(
+            long idRegistroProduccionDocumental,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idRegistroProduccionDocumental <= 0)
+            {
+                throw new ArgumentException("IdRegistroProduccionDocumental invalido", nameof(idRegistroProduccionDocumental));
+            }
+
+            ValidateConnection(connection, transaction);
+
+            var result = await _engine.DeleteBeginTransAsync<object>(
+                new QueryOptions
+                {
+                    TableName = "ra_cert_indice_expediente",
+                    DefaultAlias = string.Empty,
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["registro_producion_documental_ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idRegistroProduccionDocumental
+                    }
+                },
+                connection,
+                transaction);
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible limpiar índice electrónico");
+            }
+
+            return result.TotalRecords ?? 0;
+        }
+
+        public async Task<StorageDeleteLockedExpedienteRow?> LockExpedienteAsync(
+            int idExpediente,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idExpediente <= 0)
+            {
+                throw new ArgumentException("IdExpediente invalido", nameof(idExpediente));
+            }
+
+            ValidateConnection(connection, transaction);
+
+            var result = await _engine.GetAllBeginTransAsync<StorageDeleteLockedExpedienteRow>(
+                new QueryOptions
+                {
+                    TableName = "expediente_archivo",
+                    DefaultAlias = string.Empty,
+                    Columns =
+                    [
+                        "ID_EXPEDIENTE AS IdExpediente",
+                        "UNIDAD_CONSERVACION_ID_UNIDAD_CONSERVACION AS IdUnidadConservacion",
+                        "NUMERO_FOLIOS_CONTENIDOS AS NumeroFoliosContenidos",
+                        "ORDEN_INDICE AS OrdenIndice",
+                        "ULTIMA_PAGINA_INDICE AS UltimaPaginaIndice",
+                        "NUMERO_ELECTRONICO_CONTENIDO AS NumeroElectronicoContenido"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_EXPEDIENTE"] = idExpediente
+                    },
+                    Limit = 1,
+                    LockMode = QueryLockMode.ForUpdate
+                },
+                connection,
+                transaction,
+                false);
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible lockear expediente");
+            }
+
+            return result.Data.FirstOrDefault();
+        }
+
+        public async Task<int> UpdateExpedienteIndiceAfterDeleteAsync(
+            StorageDeleteLockedExpedienteRow expediente,
+            int nuevoOrdenIndice,
+            int nuevaUltimaPaginaIndice,
+            int nuevoNumeroFoliosContenidos,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (expediente == null)
+            {
+                throw new ArgumentNullException(nameof(expediente));
+            }
+
+            ValidateConnection(connection, transaction);
+
+            var result = await _engine.UpdateBeginTransAsync(
+                new QueryOptions
+                {
+                    TableName = "expediente_archivo",
+                    DefaultAlias = string.Empty,
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_EXPEDIENTE"] = expediente.IdExpediente,
+                        ["ORDEN_INDICE"] = expediente.OrdenIndice,
+                        ["ULTIMA_PAGINA_INDICE"] = expediente.UltimaPaginaIndice
+                    },
+                    UpdateValues = new Dictionary<string, object?>
+                    {
+                        ["ORDEN_INDICE"] = nuevoOrdenIndice,
+                        ["ULTIMA_PAGINA_INDICE"] = nuevaUltimaPaginaIndice,
+                        ["NUMERO_FOLIOS_CONTENIDOS"] = nuevoNumeroFoliosContenidos
+                    }
+                },
+                connection,
+                transaction,
+                "StorageDeleteWriteRepository");
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible actualizar índice de expediente");
+            }
+
+            return result.TotalRecords ?? 0;
+        }
+
+        public async Task<int> UpdateExpedienteFoliosElectronicosAsync(
+            int idExpediente,
+            int numeroAnterior,
+            int nuevoTotal,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idExpediente <= 0)
+            {
+                throw new ArgumentException("IdExpediente invalido", nameof(idExpediente));
+            }
+
+            ValidateConnection(connection, transaction);
+
+            var result = await _engine.UpdateBeginTransAsync(
+                new QueryOptions
+                {
+                    TableName = "expediente_archivo",
+                    DefaultAlias = string.Empty,
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_EXPEDIENTE"] = idExpediente,
+                        ["NUMERO_ELECTRONICO_CONTENIDO"] = numeroAnterior
+                    },
+                    UpdateValues = new Dictionary<string, object?>
+                    {
+                        ["NUMERO_ELECTRONICO_CONTENIDO"] = nuevoTotal
+                    }
+                },
+                connection,
+                transaction,
+                "StorageDeleteWriteRepository");
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible actualizar folios electrónicos de expediente");
+            }
+
+            return result.TotalRecords ?? 0;
+        }
+
+        public async Task<StorageDeleteLockedUnidadRow?> LockUnidadConservacionAsync(
+            int idUnidadConservacion,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idUnidadConservacion <= 0)
+            {
+                throw new ArgumentException("IdUnidadConservacion invalido", nameof(idUnidadConservacion));
+            }
+
+            ValidateConnection(connection, transaction);
+
+            var result = await _engine.GetAllBeginTransAsync<StorageDeleteLockedUnidadRow>(
+                new QueryOptions
+                {
+                    TableName = "unidad_conservacion",
+                    DefaultAlias = string.Empty,
+                    Columns =
+                    [
+                        "ID_UNIDAD_CONSERVACION AS IdUnidadConservacion",
+                        "NUMERO_DIGITALIZADO_CONTENIDO AS NumeroDigitalizadoContenido",
+                        "NUMERO_ELECTRONICO_CONTENIDO AS NumeroElectronicoContenido"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_UNIDAD_CONSERVACION"] = idUnidadConservacion
+                    },
+                    Limit = 1,
+                    LockMode = QueryLockMode.ForUpdate
+                },
+                connection,
+                transaction,
+                false);
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible lockear unidad de conservación");
+            }
+
+            return result.Data.FirstOrDefault();
+        }
+
+        public async Task<int> UpdateUnidadFoliosDigitalizadosAsync(
+            int idUnidadConservacion,
+            int numeroAnterior,
+            int nuevoTotal,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            return await UpdateUnidadFoliosAsync(
+                idUnidadConservacion,
+                "NUMERO_DIGITALIZADO_CONTENIDO",
+                numeroAnterior,
+                nuevoTotal,
+                connection,
+                transaction);
+        }
+
+        public async Task<int> UpdateUnidadFoliosElectronicosAsync(
+            int idUnidadConservacion,
+            int numeroAnterior,
+            int nuevoTotal,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            return await UpdateUnidadFoliosAsync(
+                idUnidadConservacion,
+                "NUMERO_ELECTRONICO_CONTENIDO",
+                numeroAnterior,
+                nuevoTotal,
+                connection,
+                transaction);
+        }
+
         public Task<int> InsertDeleteLogAsync(
             StorageDeleteSnapshot snapshot,
             StorageDeleteRestrictionContext context,
@@ -301,6 +721,48 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
                 throw new InvalidOperationException("Connection no está abierta");
             }
         }
+
+        private async Task<int> UpdateUnidadFoliosAsync(
+            int idUnidadConservacion,
+            string columna,
+            int numeroAnterior,
+            int nuevoTotal,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idUnidadConservacion <= 0)
+            {
+                throw new ArgumentException("IdUnidadConservacion invalido", nameof(idUnidadConservacion));
+            }
+
+            ValidateConnection(connection, transaction);
+
+            var result = await _engine.UpdateBeginTransAsync(
+                new QueryOptions
+                {
+                    TableName = "unidad_conservacion",
+                    DefaultAlias = string.Empty,
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["ID_UNIDAD_CONSERVACION"] = idUnidadConservacion,
+                        [columna] = numeroAnterior
+                    },
+                    UpdateValues = new Dictionary<string, object?>
+                    {
+                        [columna] = nuevoTotal
+                    }
+                },
+                connection,
+                transaction,
+                "StorageDeleteWriteRepository");
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible actualizar folios de unidad de conservación");
+            }
+
+            return result.TotalRecords ?? 0;
+        }
     }
 
     public sealed class StorageDeleteLockedDocumentRow
@@ -317,5 +779,33 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         public int Disco { get; set; }
         public string NombreGabinete { get; set; } = string.Empty;
         public int NumeroImagenes { get; set; }
+        public int NumPagCarp { get; set; }
+    }
+
+    public sealed class StorageDeleteInventarioLinkRow
+    {
+        public long IdRegistroProduccionDocumental { get; set; }
+        public int? IdExpediente { get; set; }
+        public int? IdUnidadConservacion { get; set; }
+        public int? IdTipoUnidadDocumental { get; set; }
+        public int? IdTipoUnidadConservacion { get; set; }
+        public int NumeroFolios { get; set; }
+    }
+
+    public sealed class StorageDeleteLockedExpedienteRow
+    {
+        public int IdExpediente { get; set; }
+        public int? IdUnidadConservacion { get; set; }
+        public int NumeroFoliosContenidos { get; set; }
+        public int OrdenIndice { get; set; }
+        public int UltimaPaginaIndice { get; set; }
+        public int NumeroElectronicoContenido { get; set; }
+    }
+
+    public sealed class StorageDeleteLockedUnidadRow
+    {
+        public int IdUnidadConservacion { get; set; }
+        public int NumeroDigitalizadoContenido { get; set; }
+        public int NumeroElectronicoContenido { get; set; }
     }
 }
