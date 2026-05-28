@@ -53,7 +53,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             {
                 ["REQUEST_ID"] = evidence.RequestId,
                 ["ID_ALMACEN"] = evidence.IdAlmacen,
-                ["ID_REGISTRO_PRODUCCION_DOCUMENTAL"] = evidence.IdRegistroProduccionDocumental ?? DBNull.Value,
+                ["ID_REGISTRO_PRODUCCION_DOCUMENTAL"] = evidence.IdRegistroProduccionDocumental.HasValue
+                    ? evidence.IdRegistroProduccionDocumental.Value
+                    : DBNull.Value,
                 ["FASE_ERROR"] = "DELETE_PHYSICAL_POST_COMMIT",
                 ["ACCIONES"] = acciones,
                 ["RESULTADO"] = "PERSISTED",
