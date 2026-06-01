@@ -12,6 +12,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         Task<int> CountSignedVersionsAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
         Task<bool> HasExpedienteLinkAsync(long idAlmacen, string defaultDbAlias);
         Task<bool> IsAnyLinkedExpedienteClosedAsync(long idAlmacen, string defaultDbAlias);
+        Task<StorageDeleteExpedienteRestrictionState> ResolveExpedienteStateByDocumentAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
         Task<bool> HasMasterDeleteByGabineteAsync(long usuarioId, string nombreGabinete, string defaultDbAlias);
         Task<StorageGabineteDeletePermission?> GetGroupGabineteDeletePermissionAsync(int idGrupoDocuarchi, string nombreGabinete, string defaultDbAlias);
         Task<StorageGabineteDeletePermission?> GetUserGabineteDeletePermissionAsync(long idUsuarioDa, string nombreGabinete, string defaultDbAlias);
@@ -291,6 +292,138 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             }
 
             return false;
+        }
+
+        public async Task<StorageDeleteExpedienteRestrictionState> ResolveExpedienteStateByDocumentAsync(
+            long idAlmacen,
+            string nombreGabinete,
+            string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var alias = defaultDbAlias.Trim();
+            var produccionRecordId = await GetProduccionRecordIdByDocumentoGabineteAsync(
+                idAlmacen,
+                gabinete,
+                alias);
+
+            if (!produccionRecordId.HasValue || produccionRecordId.Value <= 0)
+            {
+                return StorageDeleteExpedienteRestrictionState.Empty();
+            }
+
+            var linkedResult = await _engine.GetAllAsync<StorageDeleteExpedienteLinkRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_cert_indice_expediente",
+                    DefaultAlias = alias,
+                    Columns =
+                    [
+                        "expediente_archivo_ID_EXPEDIENTE AS IdExpediente"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["registro_producion_documental_ID_REGISTRO_PRODUCION_DOCUMENTAL"] = produccionRecordId.Value
+                    }
+                });
+
+            if (linkedResult == null || !linkedResult.Success)
+            {
+                throw new InvalidOperationException(linkedResult?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            var expedienteIds = linkedResult.Data
+                .Select(x => x.IdExpediente)
+                .Where(x => x > 0)
+                .Distinct()
+                .ToList();
+
+            if (expedienteIds.Count == 0)
+            {
+                return new StorageDeleteExpedienteRestrictionState
+                {
+                    HasProduccionRecord = true,
+                    ProduccionRecordId = produccionRecordId.Value,
+                    HasExpedienteLink = false,
+                    IsExpedienteClosed = false
+                };
+            }
+
+            var hasMissingExpediente = false;
+            foreach (var expedienteId in expedienteIds)
+            {
+                var expedienteResult = await _engine.GetAllAsync<StorageDeleteExpedienteStateRow>(
+                    new QueryOptions
+                    {
+                        TableName = "expediente_archivo",
+                        DefaultAlias = alias,
+                        Columns =
+                        [
+                            "ESTADO_EXPEDIENTE AS EstadoExpediente"
+                        ],
+                        Filters = new Dictionary<string, object>
+                        {
+                            ["ID_EXPEDIENTE"] = expedienteId
+                        },
+                        Limit = 1
+                    });
+
+                if (expedienteResult == null || !expedienteResult.Success)
+                {
+                    throw new InvalidOperationException(expedienteResult?.ErrorMessage ?? "Sin respuesta del motor de datos");
+                }
+
+                var expedienteState = expedienteResult.Data.FirstOrDefault();
+                if (expedienteState == null)
+                {
+                    hasMissingExpediente = true;
+                    continue;
+                }
+
+                if (!expedienteState.EstadoExpediente.HasValue || expedienteState.EstadoExpediente.Value != 1)
+                {
+                    return new StorageDeleteExpedienteRestrictionState
+                    {
+                        HasProduccionRecord = true,
+                        ProduccionRecordId = produccionRecordId.Value,
+                        HasExpedienteLink = true,
+                        IdExpediente = expedienteId,
+                        EstadoExpediente = expedienteState.EstadoExpediente,
+                        IsExpedienteClosed = true,
+                        HasMissingExpediente = hasMissingExpediente
+                    };
+                }
+            }
+
+            return new StorageDeleteExpedienteRestrictionState
+            {
+                HasProduccionRecord = true,
+                ProduccionRecordId = produccionRecordId.Value,
+                HasExpedienteLink = true,
+                IdExpediente = expedienteIds.FirstOrDefault(),
+                EstadoExpediente = 1,
+                IsExpedienteClosed = false,
+                HasMissingExpediente = hasMissingExpediente
+            };
         }
 
         public async Task<bool> HasMasterDeleteByGabineteAsync(long usuarioId, string nombreGabinete, string defaultDbAlias)
@@ -795,7 +928,32 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
 
     public sealed class StorageDeleteExpedienteStateRow
     {
-        public int EstadoExpediente { get; set; }
+        public int? EstadoExpediente { get; set; }
+    }
+
+    public sealed class StorageDeleteExpedienteRestrictionState
+    {
+        public bool HasProduccionRecord { get; init; }
+        public long ProduccionRecordId { get; init; }
+        public bool HasExpedienteLink { get; init; }
+        public long IdExpediente { get; init; }
+        public int? EstadoExpediente { get; init; }
+        public bool IsExpedienteClosed { get; init; }
+        public bool HasMissingExpediente { get; init; }
+
+        public static StorageDeleteExpedienteRestrictionState Empty()
+        {
+            return new StorageDeleteExpedienteRestrictionState
+            {
+                HasProduccionRecord = false,
+                ProduccionRecordId = 0,
+                HasExpedienteLink = false,
+                IdExpediente = 0,
+                EstadoExpediente = null,
+                IsExpedienteClosed = false,
+                HasMissingExpediente = false
+            };
+        }
     }
 
     public sealed class System1GabineteRow
