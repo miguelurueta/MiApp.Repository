@@ -9,6 +9,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
     {
         Task<bool> ExistsGabineteInSystem1Async(string nombreGabinete, string defaultDbAlias);
         Task<StorageDeleteLookupModel?> GetLatestLogByIdAndGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
+        Task<StorageDeleteLookupModel?> GetLatestWorkflowLogByIdAndGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
         Task<int> CountSignedVersionsAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias);
         Task<bool> HasExpedienteLinkAsync(long idAlmacen, string defaultDbAlias);
         Task<bool> IsAnyLinkedExpedienteClosedAsync(long idAlmacen, string defaultDbAlias);
@@ -118,6 +119,68 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
                         ["id_tran"] = idAlmacen,
                         ["gabinete"] = gabinete
                     },
+                    OrderByFields =
+                    [
+                        new OrderByField { Column = "DATE_TRANS", Direction = "DESC" },
+                        new OrderByField { Column = "HORA_REGISTRO", Direction = "DESC" }
+                    ],
+                    Limit = 1
+                });
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? "Sin respuesta del motor de datos");
+            }
+
+            return result.Data.FirstOrDefault();
+        }
+
+        public async Task<StorageDeleteLookupModel?> GetLatestWorkflowLogByIdAndGabineteAsync(long idAlmacen, string nombreGabinete, string defaultDbAlias)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            if (string.IsNullOrWhiteSpace(nombreGabinete))
+            {
+                throw new ArgumentException("NombreGabinete requerido", nameof(nombreGabinete));
+            }
+
+            var gabinete = nombreGabinete.Trim();
+            if (!SqlIdentifierRegex.IsMatch(gabinete))
+            {
+                throw new ArgumentException("NombreGabinete invalido", nameof(nombreGabinete));
+            }
+
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var result = await _engine.GetAllAsync<StorageDeleteLookupModel>(
+                new QueryOptions
+                {
+                    TableName = "logdocuarchi",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "GABINETE AS NombreGabinete",
+                        "USER_PROPIETARIO AS UsuarioPropietario",
+                        "ID_TAREA_WF AS IdTareaWorkflow",
+                        "ID_RUTA_WF AS IdRutaWorkflow",
+                        "DESC_OP AS LastOperation"
+                    ],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["id_tran"] = idAlmacen,
+                        ["GABINETE"] = gabinete
+                    },
+                    RawConditions =
+                    [
+                        "AND ID_TAREA_WF IS NOT NULL",
+                        "AND ID_TAREA_WF > 0"
+                    ],
                     OrderByFields =
                     [
                         new OrderByField { Column = "DATE_TRANS", Direction = "DESC" },
