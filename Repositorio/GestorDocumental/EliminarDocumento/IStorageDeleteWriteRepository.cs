@@ -678,7 +678,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
                 Campos = $"ID={lockedDocument.IdAlmacen};DISC={lockedDocument.Disco};IDEX={lockedDocument.Carpeta};PAG={lockedDocument.Paginas}",
                 IpTrans = string.IsNullOrWhiteSpace(context.IpAddress) ? "0.0.0.0" : context.IpAddress.Trim(),
                 HoraRegistro = now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-                ModuloRegistro = string.IsNullOrWhiteSpace(context.SourceModule) ? "DOCUARCHI" : context.SourceModule.Trim(),
+                ModuloRegistro = AuditModuleCatalog.NormalizeOrDefault(
+                    context.SourceModule,
+                    AuditModuleCatalog.Docuarchi),
                 UserPropietario = string.IsNullOrWhiteSpace(lockedDocument.UsuarioPropietarioGabinete)
                     ? snapshot.UsuarioPropietario
                     : lockedDocument.UsuarioPropietarioGabinete.Trim(),

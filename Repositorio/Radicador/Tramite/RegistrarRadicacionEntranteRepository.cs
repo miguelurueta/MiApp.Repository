@@ -2,6 +2,7 @@
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Radicacion.Tramite;
 using MiApp.DTOs.DTOs.Utilidades;
+using MiApp.Models.Models.GestorDocumental.Common.Audit;
 using MiApp.Models.Models.Radicacion.PlantillaRadicado;
 using MiApp.Models.Models.Radicacion.TipoTramite;
 using MiApp.Repository.Repositorio.DataAccess;
@@ -108,7 +109,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             if (string.IsNullOrWhiteSpace(moduloRegistro))
             {
-                moduloRegistro = "RADICACION";
+                moduloRegistro = AuditModuleCatalog.Radicacion;
             }
             if (tipoModuloRadicacion <= 0)
             {
