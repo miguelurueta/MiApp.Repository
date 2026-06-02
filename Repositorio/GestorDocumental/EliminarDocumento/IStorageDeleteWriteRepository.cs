@@ -49,7 +49,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             IDbConnection connection,
             IDbTransaction transaction);
 
-        Task<int> AnnulInventarioAsync(
+        Task<int> DeleteProduccionDocumentalAsync(
             long idRegistroProduccionDocumental,
             IDbConnection connection,
             IDbTransaction transaction);
@@ -362,7 +362,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             return result.Data.FirstOrDefault();
         }
 
-        public async Task<int> AnnulInventarioAsync(
+        public async Task<int> DeleteProduccionDocumentalAsync(
             long idRegistroProduccionDocumental,
             IDbConnection connection,
             IDbTransaction transaction)
@@ -374,7 +374,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
 
             ValidateConnection(connection, transaction);
 
-            var result = await _engine.UpdateBeginTransAsync(
+            var result = await _engine.DeleteBeginTransAsync<object>(
                 new QueryOptions
                 {
                     TableName = "registro_producion_documental",
@@ -382,19 +382,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
                     Filters = new Dictionary<string, object>
                     {
                         ["ID_REGISTRO_PRODUCION_DOCUMENTAL"] = idRegistroProduccionDocumental
-                    },
-                    UpdateValues = new Dictionary<string, object?>
-                    {
-                        ["ESTADO_ELIMINA_PRODUCION_DOCUMENTAL"] = 1
                     }
                 },
                 connection,
-                transaction,
-                "StorageDeleteWriteRepository");
+                transaction);
 
             if (result == null || !result.Success)
             {
-                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible anular inventario");
+                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible eliminar registro de produccion documental");
             }
 
             return result.TotalRecords ?? 0;
