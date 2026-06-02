@@ -339,7 +339,9 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
                         "ID_UNIDAD_CONSERVACION AS IdUnidadConservacion",
                         "ID_TIPO_UNIDAD_DOCUMENTAL AS IdTipoUnidadDocumental",
                         "ID_TIPO_UNIDAD_CONSERVACION AS IdTipoUnidadConservacion",
-                        "NUMERO_FOLIOS AS NumeroFolios"
+                        "NUMERO_FOLIOS AS NumeroFolios",
+                        "ID_TIPO_DOCUMENTO AS IdTipoDocumento",
+                        "DESCRIPCION_TIPO_DOCUMENTO AS DescripcionTipoDocumento"
                     ],
                     Filters = new Dictionary<string, object>
                     {
@@ -664,11 +666,15 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             var entry = new LogDocuarchiEntryModel
             {
                 IdTran = snapshot.IdAlmacen,
-                DescOp = "ELIMINACION DOCUMENTO STORAGEENGINEV2",
-                UserOper = context.UsuarioId.ToString(CultureInfo.InvariantCulture),
+                DescOp = "Eliminar",
+                UserOper = string.IsNullOrWhiteSpace(context.UsuarioLogin)
+                    ? context.UsuarioId.ToString(CultureInfo.InvariantCulture)
+                    : context.UsuarioLogin.Trim().ToUpperInvariant(),
                 DateTrans = now.Date,
-                RutDocu = $"{lockedDocument.Disco}/{lockedDocument.Carpeta}/{lockedDocument.IdAlmacen}",
-                Gabinete = snapshot.NombreGabinete,
+                RutDocu = string.IsNullOrWhiteSpace(context.DeleteAuditRutDocu)
+                    ? $"{lockedDocument.Disco}/{lockedDocument.Carpeta}/{lockedDocument.IdAlmacen}"
+                    : context.DeleteAuditRutDocu.Trim(),
+                Gabinete = snapshot.NombreGabinete.Trim().ToUpperInvariant(),
                 Campos = $"ID={lockedDocument.IdAlmacen};DISC={lockedDocument.Disco};IDEX={lockedDocument.Carpeta};PAG={lockedDocument.Paginas}",
                 IpTrans = string.IsNullOrWhiteSpace(context.IpAddress) ? "0.0.0.0" : context.IpAddress.Trim(),
                 HoraRegistro = now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
@@ -678,7 +684,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
                     : lockedDocument.UsuarioPropietarioGabinete.Trim(),
                 IdTareaWorkflow = snapshot.IdTareaWorkflow,
                 IdRutaWorkflow = snapshot.IdRutaWorkflow,
-                TipologiaDocumental = snapshot.TipoDocumentoEstado.ToString(CultureInfo.InvariantCulture)
+                TipologiaDocumental = ResolveTipologiaDocumental(snapshot, context)
             };
 
             return _logDocuarchiRepository.InsertBeginTransAsync(
@@ -686,6 +692,25 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
                 connection,
                 transaction,
                 "StorageDeleteWriteRepository");
+        }
+
+        private static string? ResolveTipologiaDocumental(
+            StorageDeleteSnapshot snapshot,
+            StorageDeleteRestrictionContext context)
+        {
+            if (!string.IsNullOrWhiteSpace(context.DeleteAuditTipologiaDocumental))
+            {
+                return context.DeleteAuditTipologiaDocumental.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(snapshot.TipoDocumento))
+            {
+                return snapshot.TipoDocumento.Trim();
+            }
+
+            return snapshot.TipoDocumentoEstado > 0
+                ? snapshot.TipoDocumentoEstado.ToString(CultureInfo.InvariantCulture)
+                : null;
         }
 
         private static string NormalizeGabinete(string nombreGabinete)
@@ -790,6 +815,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         public int? IdTipoUnidadDocumental { get; set; }
         public int? IdTipoUnidadConservacion { get; set; }
         public int NumeroFolios { get; set; }
+        public int? IdTipoDocumento { get; set; }
+        public string? DescripcionTipoDocumento { get; set; }
     }
 
     public sealed class StorageDeleteLockedExpedienteRow
