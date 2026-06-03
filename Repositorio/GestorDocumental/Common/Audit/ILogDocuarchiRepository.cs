@@ -147,7 +147,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Common.Audit
             AddColumn(campos, reglas, "CAMPOS", model.Campos);
             AddColumn(campos, reglas, "IP_TRANS", model.IpTrans);
             AddColumn(campos, reglas, "HORA_REGISTRO", model.HoraRegistro);
-            AddColumn(campos, reglas, "MODULO_REGISTRO", model.ModuloRegistro);
+            AddColumn(campos, reglas, "MODULO_REGISTRO", ResolveModuloRegistro(model.ModuloRegistro));
             AddColumn(campos, reglas, "RADICADO", model.Radicado);
             AddColumn(campos, reglas, "ID_TAREA_WF", model.IdTareaWorkflow);
             AddColumn(campos, reglas, "ID_RUTA_WF", model.IdRutaWorkflow);
@@ -193,6 +193,21 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Common.Audit
             {
                 throw new StorageTransactionException("HoraRegistro requerido");
             }
+        }
+
+        private static string ResolveModuloRegistro(string? moduloRegistro)
+        {
+            if (string.IsNullOrWhiteSpace(moduloRegistro))
+            {
+                return AuditModuleCatalog.Docuarchi;
+            }
+
+            if (AuditModuleCatalog.TryNormalize(moduloRegistro, out var normalized))
+            {
+                return normalized;
+            }
+
+            throw new StorageTransactionException($"ModuloRegistro invalido: {moduloRegistro.Trim()}");
         }
 
         private static void AddColumn(
