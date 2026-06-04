@@ -8,6 +8,7 @@ using MiApp.Models.Models.GestorDocumental.Common.Audit;
 using MiApp.Models.Models.GestorDocumental.EliminarDocumento;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.Repositorio.GestorDocumental.Common.Audit;
+using Microsoft.Extensions.Logging;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
 {
@@ -25,6 +26,18 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             IDbTransaction transaction);
 
         Task<int> DeleteDocumentAsync(
+            string nombreGabinete,
+            long idAlmacen,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<IReadOnlyCollection<StorageDeleteAnexoRespuestaRow>> ResolveAnexosRespuestaByDocumentoAsync(
+            string nombreGabinete,
+            long idAlmacen,
+            IDbConnection connection,
+            IDbTransaction transaction);
+
+        Task<int> DeleteAnexosRespuestaByDocumentoAsync(
             string nombreGabinete,
             long idAlmacen,
             IDbConnection connection,
@@ -111,13 +124,16 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         private static readonly Regex SqlIdentifierRegex = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
         private readonly IDapperCrudEngine _engine;
         private readonly ILogDocuarchiRepository _logDocuarchiRepository;
+        private readonly ILogger<StorageDeleteWriteRepository>? _logger;
 
         public StorageDeleteWriteRepository(
             IDapperCrudEngine engine,
-            ILogDocuarchiRepository logDocuarchiRepository)
+            ILogDocuarchiRepository logDocuarchiRepository,
+            ILogger<StorageDeleteWriteRepository>? logger = null)
         {
             _engine = engine;
             _logDocuarchiRepository = logDocuarchiRepository;
+            _logger = logger;
         }
 
         public async Task<StorageDeleteLockedDocumentRow?> LockDocumentAsync(
@@ -239,6 +255,112 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
             }
 
             return result.TotalRecords ?? 0;
+        }
+
+        public async Task<IReadOnlyCollection<StorageDeleteAnexoRespuestaRow>> ResolveAnexosRespuestaByDocumentoAsync(
+            string nombreGabinete,
+            long idAlmacen,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            ValidateConnection(connection, transaction);
+            var gabinete = NormalizeGabinete(nombreGabinete);
+
+            try
+            {
+                var result = await _engine.GetAllBeginTransAsync<StorageDeleteAnexoRespuestaRow>(
+                    new QueryOptions
+                    {
+                        TableName = "ra_anexos_respuesta",
+                        DefaultAlias = string.Empty,
+                        Columns =
+                        [
+                            "id_anexo_respuesta AS IdAnexoRespuesta",
+                            "ra_respuesta_radicado_ID_RESPUESTA_RADICADO AS IdRespuestaRadicado",
+                            "id_imagen_gabinete AS IdImagenGabinete",
+                            "nombre_gabinete AS NombreGabinete",
+                            "nombre_archivo AS NombreArchivo"
+                        ],
+                        Filters = new Dictionary<string, object>
+                        {
+                            ["id_imagen_gabinete"] = idAlmacen,
+                            ["nombre_gabinete"] = gabinete
+                        },
+                        LockMode = QueryLockMode.ForUpdate
+                    },
+                    connection,
+                    transaction,
+                    false);
+
+                if (result == null || !result.Success)
+                {
+                    throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible resolver anexos de respuesta");
+                }
+
+                return result.Data.ToArray();
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(
+                    ex,
+                    "Error resolviendo anexos respuesta para delete idAlmacen={IdAlmacen} nombreGabinete={NombreGabinete}",
+                    idAlmacen,
+                    gabinete);
+                throw new InvalidOperationException("No fue posible resolver anexos de respuesta", ex);
+            }
+        }
+
+        public async Task<int> DeleteAnexosRespuestaByDocumentoAsync(
+            string nombreGabinete,
+            long idAlmacen,
+            IDbConnection connection,
+            IDbTransaction transaction)
+        {
+            if (idAlmacen <= 0)
+            {
+                throw new ArgumentException("IdAlmacen invalido", nameof(idAlmacen));
+            }
+
+            ValidateConnection(connection, transaction);
+            var gabinete = NormalizeGabinete(nombreGabinete);
+
+            try
+            {
+                var result = await _engine.DeleteBeginTransAsync<object>(
+                    new QueryOptions
+                    {
+                        TableName = "ra_anexos_respuesta",
+                        DefaultAlias = string.Empty,
+                        Filters = new Dictionary<string, object>
+                        {
+                            ["id_imagen_gabinete"] = idAlmacen,
+                            ["nombre_gabinete"] = gabinete
+                        }
+                    },
+                    connection,
+                    transaction);
+
+                if (result == null || !result.Success)
+                {
+                    throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible eliminar anexos de respuesta");
+                }
+
+                return result.TotalRecords ?? 0;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(
+                    ex,
+                    "Error eliminando anexos respuesta para delete idAlmacen={IdAlmacen} nombreGabinete={NombreGabinete}",
+                    idAlmacen,
+                    gabinete);
+                throw new InvalidOperationException("No fue posible eliminar anexos de respuesta", ex);
+            }
         }
 
         public async Task<int> UpdateDiskUsageAsync(
@@ -814,6 +936,15 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.EliminarDocumento
         public int NumeroFolios { get; set; }
         public int? IdTipoDocumento { get; set; }
         public string? DescripcionTipoDocumento { get; set; }
+    }
+
+    public sealed class StorageDeleteAnexoRespuestaRow
+    {
+        public long IdAnexoRespuesta { get; set; }
+        public long IdRespuestaRadicado { get; set; }
+        public long IdImagenGabinete { get; set; }
+        public string NombreGabinete { get; set; } = string.Empty;
+        public string? NombreArchivo { get; set; }
     }
 
     public sealed class StorageDeleteLockedExpedienteRow
