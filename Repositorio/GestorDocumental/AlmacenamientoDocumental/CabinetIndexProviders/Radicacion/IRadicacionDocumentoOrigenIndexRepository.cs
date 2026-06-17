@@ -18,15 +18,35 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
     {
         private const string SourceName = "documento_origen";
         private static readonly Regex SafeTableNamePattern = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
-        private static readonly IReadOnlyDictionary<string, string> TrdColumns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        private static readonly IReadOnlyDictionary<string, string> InheritedColumns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["ID_EXPEDIENTE"] = "IdExpediente",
+            ["EXPEDIENTE"] = "Expediente",
             ["ID_AREA"] = "IdArea",
             ["NOMBREAREA"] = "NombreArea",
             ["ID_SERIE"] = "IdSerie",
             ["NOMBRESERIE"] = "NombreSerie",
             ["ID_SUB_SERIE"] = "IdSubSerie",
-            ["NOMBRESUBSERIE"] = "NombreSubSerie"
+            ["NOMBRESUBSERIE"] = "NombreSubSerie",
+            ["ID_TIPO_EXPEDIENTE"] = "IdTipoExpediente",
+            ["ID_UNIDAD_CONSERVACION"] = "IdUnidadConservacion",
+            ["ID_TIPO_UNIDAD_CONSERVACION"] = "IdTipoUnidadConservacion",
+            ["UNIDADCONSERVA"] = "UnidadConserva",
+            ["ID_TIPO_UNIDAD_DOCUMENTAL"] = "IdTipoUnidadDocumental",
+            ["ID_CLASE_DOCUMENTO"] = "IdClaseDocumento",
+            ["CLASEDOCUMENTO"] = "ClaseDocumento",
+            ["CLASEDOCUMENT"] = "ClaseDocumento",
+            ["FECHAELABORACION"] = "FechaElaboracion"
         };
+        private static readonly IReadOnlyCollection<string> RequiredTrdColumns =
+        [
+            "ID_AREA",
+            "NOMBREAREA",
+            "ID_SERIE",
+            "NOMBRESERIE",
+            "ID_SUB_SERIE",
+            "NOMBRESUBSERIE"
+        ];
 
         private readonly IDapperCrudEngine _engine;
         private readonly IStorageGabineteMetadataRepository _metadataRepository;
@@ -90,7 +110,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                     "La tabla origen no contiene columna ID");
             }
 
-            var selectedColumns = TrdColumns
+            var selectedColumns = InheritedColumns
                 .Where(pair => availableColumns.Contains(pair.Key))
                 .Select(pair => $"{pair.Key} AS {pair.Value}")
                 .ToList();
@@ -99,7 +119,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             {
                 return TechnicalError(
                     "RADICACION_DOCUMENTO_ORIGEN_METADATA_INVALID",
-                    "La tabla origen no contiene columnas TRD heredables");
+                    "La tabla origen no contiene columnas heredables RADICACION");
             }
 
             var warnings = BuildMetadataWarnings(availableColumns);
@@ -144,12 +164,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             {
                 Status = RadicacionCabinetIndexSourceStatus.Found,
                 SourceName = SourceName,
+                IdExpediente = row.IdExpediente,
                 IdArea = row.IdArea,
                 NombreArea = Normalize(row.NombreArea),
                 IdSerie = row.IdSerie,
                 NombreSerie = Normalize(row.NombreSerie),
                 IdSubSerie = row.IdSubSerie,
                 NombreSubSerie = Normalize(row.NombreSubSerie),
+                IndexFields = BuildIndexFields(row),
                 Warnings = warnings
             };
         }
@@ -179,7 +201,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
         private static List<string> BuildMetadataWarnings(HashSet<string> availableColumns)
         {
             var warnings = new List<string>();
-            foreach (var requiredColumn in TrdColumns.Keys)
+            foreach (var requiredColumn in RequiredTrdColumns)
             {
                 if (!availableColumns.Contains(requiredColumn))
                 {
@@ -226,12 +248,49 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
 
         private sealed class DocumentoOrigenTrdRow
         {
+            public long? IdExpediente { get; init; }
+            public string? Expediente { get; init; }
             public int? IdArea { get; init; }
             public string? NombreArea { get; init; }
             public int? IdSerie { get; init; }
             public string? NombreSerie { get; init; }
             public int? IdSubSerie { get; init; }
             public string? NombreSubSerie { get; init; }
+            public int? IdTipoExpediente { get; init; }
+            public int? IdUnidadConservacion { get; init; }
+            public int? IdTipoUnidadConservacion { get; init; }
+            public string? UnidadConserva { get; init; }
+            public int? IdTipoUnidadDocumental { get; init; }
+            public int? IdClaseDocumento { get; init; }
+            public string? ClaseDocumento { get; init; }
+            public object? FechaElaboracion { get; init; }
+        }
+
+        private static IReadOnlyDictionary<string, string> BuildIndexFields(DocumentoOrigenTrdRow row)
+        {
+            var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Add(fields, "ID_EXPEDIENTE", row.IdExpediente);
+            Add(fields, "EXPEDIENTE", row.Expediente);
+            Add(fields, "ID_TIPO_EXPEDIENTE", row.IdTipoExpediente);
+            Add(fields, "ID_UNIDAD_CONSERVACION", row.IdUnidadConservacion);
+            Add(fields, "ID_TIPO_UNIDAD_CONSERVACION", row.IdTipoUnidadConservacion);
+            Add(fields, "UNIDADCONSERVA", row.UnidadConserva);
+            Add(fields, "ID_TIPO_UNIDAD_DOCUMENTAL", row.IdTipoUnidadDocumental);
+            Add(fields, "ID_CLASE_DOCUMENTO", row.IdClaseDocumento);
+            Add(fields, "CLASEDOCUMENTO", row.ClaseDocumento);
+            Add(fields, "FECHAELABORACION", row.FechaElaboracion);
+            return fields;
+        }
+
+        private static void Add(IDictionary<string, string> fields, string name, object? value)
+        {
+            var normalized = value is DateTime date
+                ? date.ToString("yyyy-MM-dd")
+                : Normalize(value?.ToString());
+            if (!string.IsNullOrWhiteSpace(normalized))
+            {
+                fields[name] = normalized;
+            }
         }
     }
 }

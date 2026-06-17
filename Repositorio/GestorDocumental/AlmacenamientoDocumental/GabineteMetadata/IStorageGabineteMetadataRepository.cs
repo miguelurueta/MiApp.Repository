@@ -25,6 +25,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             string nombreGabinete,
             string alias);
 
+        Task<IReadOnlyList<GabineteFieldMetadata>> GetIndexableFieldsAsync(
+            string nombreGabinete,
+            string alias);
+
+        Task<IReadOnlyList<GabineteFieldMetadata>> GetVisibleFieldsAsync(
+            string nombreGabinete,
+            string alias);
+
         Task<IReadOnlyList<StoragePhysicalColumnMetadata>> GetPhysicalColumnsAsync(
             string nombreTabla,
             string alias);
@@ -42,6 +50,28 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
         public async Task<IReadOnlyList<GabineteFieldMetadata>> GetFieldsAsync(
             string nombreGabinete,
             string alias)
+        {
+            return await GetIndexableFieldsAsync(nombreGabinete, alias);
+        }
+
+        public async Task<IReadOnlyList<GabineteFieldMetadata>> GetIndexableFieldsAsync(
+            string nombreGabinete,
+            string alias)
+        {
+            return await GetFieldsCoreAsync(nombreGabinete, alias, visibleOnly: false);
+        }
+
+        public async Task<IReadOnlyList<GabineteFieldMetadata>> GetVisibleFieldsAsync(
+            string nombreGabinete,
+            string alias)
+        {
+            return await GetFieldsCoreAsync(nombreGabinete, alias, visibleOnly: true);
+        }
+
+        private async Task<IReadOnlyList<GabineteFieldMetadata>> GetFieldsCoreAsync(
+            string nombreGabinete,
+            string alias,
+            bool visibleOnly)
         {
             if (string.IsNullOrWhiteSpace(nombreGabinete))
             {
@@ -64,8 +94,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
                 ],
                 Filters = new Dictionary<string, object>
                 {
-                    ["GABINETE"] = nombreGabinete.Trim(),
-                    ["VISIBLE"] = 1
+                    ["GABINETE"] = nombreGabinete.Trim()
                 },
                 OrderByFields =
                 [
@@ -76,6 +105,11 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
             if (hasIsRequiredBackend)
             {
                 query.Columns.Add("IS_REQUIRED_BACKEND AS RequiredBackendFlag");
+            }
+
+            if (visibleOnly)
+            {
+                query.Filters["VISIBLE"] = 1;
             }
 
             var result = await _engine.GetAllAsync<GabineteFieldRow>(query);
