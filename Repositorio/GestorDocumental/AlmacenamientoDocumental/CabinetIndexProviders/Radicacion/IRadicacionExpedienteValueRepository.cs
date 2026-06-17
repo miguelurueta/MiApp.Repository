@@ -9,7 +9,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
         Task<RadicacionTrdHerenciaResult> TryGetTrdHeredableAsync(
             long idExpediente,
             string nombreGabineteDestino,
-            string defaultDbAlias);
+            string defaultDbAlias = "DA");
     }
 
     public sealed class RadicacionExpedienteValueRepository : IRadicacionExpedienteValueRepository
@@ -26,7 +26,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.AlmacenamientoDocumental
         public async Task<RadicacionTrdHerenciaResult> TryGetTrdHeredableAsync(
             long idExpediente,
             string nombreGabineteDestino,
-            string defaultDbAlias)
+            string defaultDbAlias = "DA")
         {
             if (idExpediente <= 0)
             {
