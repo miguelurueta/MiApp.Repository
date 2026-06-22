@@ -1,12 +1,12 @@
 using System.Diagnostics;
-using MiApp.DTOs.DTOs.GestionCorrespondencia.GestionRespuesta;
+using MiApp.DTOs.DTOs.GestionCorrespondencia.GestionRespuesta.Core;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.Repositorio.DataAccess;
 using Microsoft.Extensions.Logging;
 
-namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta
+namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.Core
 {
     public interface ISolicitaDocumentosAdjuntosRespuestaRadicadoRepository
     {
