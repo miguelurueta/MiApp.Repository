@@ -18,6 +18,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
     {
         Task<AppResponses<int>> InsertAsync(RespuestaHistoricalDocumentIndexRecord record, string defaultDbAlias, string requestId);
         Task<AppResponses<int>> InsertFragmentAsync(RespuestaHistoricalDocumentFragmentRecord record, string defaultDbAlias, string requestId);
+        Task<AppResponses<int>> UpdateExtractionAsync(RespuestaHistoricalDocumentIndexRecord record, string defaultDbAlias, string requestId);
         Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> GetByStableSourceIdAsync(string stableSourceId, string defaultDbAlias, string requestId);
         Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> SearchByIdRespuestaRadicadoAsync(long idRespuestaRadicado, bool includeFailed, string defaultDbAlias, string requestId);
     }
@@ -153,6 +154,86 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
 
             record.created_at = record.created_at == default ? DateTime.UtcNow : record.created_at;
             return InsertRecordAsync(_engine, _logger, FragmentTableName, record, defaultDbAlias, requestId, "document_fragment");
+        }
+
+        public async Task<AppResponses<int>> UpdateExtractionAsync(RespuestaHistoricalDocumentIndexRecord record, string defaultDbAlias, string requestId)
+        {
+            if (record == null)
+            {
+                return Validation<int>("record", "Registro requerido", requestId);
+            }
+
+            if (string.IsNullOrWhiteSpace(record.stable_source_id))
+            {
+                return Validation<int>("stable_source_id", "StableSourceId requerido", requestId);
+            }
+
+            if (string.IsNullOrWhiteSpace(record.extraction_status))
+            {
+                return Validation<int>("extraction_status", "ExtractionStatus requerido", requestId);
+            }
+
+            var values = new Dictionary<string, object?>
+            {
+                ["content_hash"] = record.content_hash,
+                ["extraction_status"] = record.extraction_status,
+                ["extraction_error_code"] = record.extraction_error_code,
+                ["extraction_error_message"] = record.extraction_error_message,
+                ["summary_text"] = record.summary_text,
+                ["fragments_json"] = record.fragments_json,
+                ["metadata_json"] = record.metadata_json,
+                ["page_count"] = record.page_count,
+                ["fragment_count"] = record.fragment_count,
+                ["last_attempt_at"] = record.last_attempt_at ?? DateTime.UtcNow,
+                ["updated_at"] = DateTime.UtcNow,
+                ["version"] = record.version <= 0 ? 1 : record.version
+            };
+
+            var options = new QueryOptions
+            {
+                TableName = TableName,
+                DefaultAlias = defaultDbAlias,
+                Filters = new Dictionary<string, object>
+                {
+                    ["stable_source_id"] = record.stable_source_id.Trim()
+                },
+                EnableAudit = true
+            };
+
+            var sw = Stopwatch.StartNew();
+            var result = await _engine.UpdateAsync(options, values, "document_extraction");
+            sw.Stop();
+
+            if (!result.Success)
+            {
+                _logger.LogWarning(
+                    "RespuestaHistoricalDocumentIndex update extraction failed requestId={RequestId} stableSourceId={StableSourceId} status={Status} durationMs={DurationMs} errorCode={ErrorCode}",
+                    requestId,
+                    record.stable_source_id,
+                    record.extraction_status,
+                    sw.ElapsedMilliseconds,
+                    result.ErrorCode);
+
+                return Failure<int>("Repository", "document_extraction", result.ErrorMessage, requestId);
+            }
+
+            var rows = result.TotalRecords.GetValueOrDefault();
+            _logger.LogInformation(
+                "RespuestaHistoricalDocumentIndex update extraction requestId={RequestId} stableSourceId={StableSourceId} status={Status} rows={Rows} durationMs={DurationMs}",
+                requestId,
+                record.stable_source_id,
+                record.extraction_status,
+                rows,
+                sw.ElapsedMilliseconds);
+
+            return new AppResponses<int>
+            {
+                success = true,
+                message = rows > 0 ? "OK" : "Sin registros actualizados",
+                data = rows,
+                meta = new AppMeta { Status = rows > 0 ? "success" : "empty", RequestId = requestId, Total = rows },
+                errors = []
+            };
         }
 
         public Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> GetByStableSourceIdAsync(string stableSourceId, string defaultDbAlias, string requestId)
