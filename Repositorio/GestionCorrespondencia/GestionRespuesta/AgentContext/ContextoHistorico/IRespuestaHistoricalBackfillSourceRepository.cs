@@ -24,6 +24,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
     {
         private const string SourceTableName = "ra_respuesta_radicado";
         private const string MainDocumentCabinet = "IMP03GESTIONTMP";
+        private const string RelatedDocumentCabinet = "CORRESPO";
 
         private readonly IDapperCrudEngine _engine;
         private readonly IReemplazoPdfDocumentLocationRepository _locationRepository;
@@ -52,6 +53,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
             }
 
             var sw = Stopwatch.StartNew();
+            var filters = BuildFilters(options);
             var query = new QueryOptions
             {
                 TableName = SourceTableName,
@@ -64,7 +66,7 @@ ID_TAREA_WF AS IdTareaWf,
 RADICADO_RESPUESTA AS RadicadoRespuesta,
 FECHA_REGISTRO AS FechaRegistro,
 FECHA_VENCE AS FechaVence,
-FECHA_RESPUESTA AS FechaRespuesta,
+FECHA_RESPUETA AS FechaRespuesta,
 ESTADO_RESPUESTA AS EstadoRespuesta,
 ESTADO_APROBACION AS EstadoAprobacion,
 TIPO_RESPUESTA AS TipoRespuesta,
@@ -74,9 +76,9 @@ DESTINATARIO AS Destinatario,
 AREA_RESPONSABLE AS AreaResponsable,
 USUARIO_RESPONSABLE AS UsuarioResponsable,
 ID_IMAGEN_RESPUESTA AS IdImagenRespuesta,
-FECHA_RESPUESTA AS SourceUpdatedAt",
-                Filters = BuildFilters(options),
-                RawConditions = BuildRawConditions(options),
+COALESCE(UPDATED_AT, FECHA_RESPUETA) AS SourceUpdatedAt",
+                Filters = filters,
+                RawConditions = BuildRawConditions(options, filters.Count > 0),
                 OrderByFields =
                 [
                     new OrderByField { Column = "ID_RESPUESTA_RADICADO", Direction = "ASC" }
@@ -130,39 +132,18 @@ FECHA_RESPUESTA AS SourceUpdatedAt",
 
             var candidates = new List<RespuestaHistoricalBackfillDocumentCandidate>();
 
-            if (source.IdImagenRespuesta.GetValueOrDefault() > 0)
+            var mainDocuments = await ResolveMainDocumentsByRespuestaAsync(source, defaultDbAlias, requestId);
+            if (mainDocuments.success)
             {
-                try
-                {
-                    var location = await _locationRepository.GetLocationByIdAsync(
-                        MainDocumentCabinet,
-                        source.IdImagenRespuesta!.Value,
-                        defaultDbAlias);
-
-                    if (location != null)
-                    {
-                        candidates.Add(new RespuestaHistoricalBackfillDocumentCandidate
-                        {
-                            SourceType = "principal",
-                            IdRespuestaRadicado = source.IdRespuestaRadicado,
-                            IdDocumento = source.IdImagenRespuesta.Value,
-                            Gabinete = MainDocumentCabinet,
-                            StableSourceId = BuildMainStableSourceId(source.IdRespuestaRadicado, MainDocumentCabinet, source.IdImagenRespuesta.Value),
-                            TipoDocumento = location.TipoDocumento,
-                            ContentHash = BuildSourceHash(source.IdRespuestaRadicado, source.IdImagenRespuesta.Value, source.SourceUpdatedAt)
-                        });
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "RespuestaHistoricalBackfillSource main document resolution failed requestId={RequestId} idRespuestaRadicado={IdRespuestaRadicado} idDocumento={IdDocumento} errorCode={ErrorCode}",
-                        requestId,
-                        source.IdRespuestaRadicado,
-                        source.IdImagenRespuesta,
-                        "CTX_HIST_MAIN_DOCUMENT_LOCATION_FAILED");
-                }
+                candidates.AddRange(mainDocuments.data ?? []);
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "RespuestaHistoricalBackfillSource main document query failed requestId={RequestId} idRespuestaRadicado={IdRespuestaRadicado} errorCode={ErrorCode}",
+                    requestId,
+                    source.IdRespuestaRadicado,
+                    "CTX_HIST_MAIN_DOCUMENT_QUERY_FAILED");
             }
 
             var attachments = await _attachmentsRepository.SolicitaDocumentosAdjuntosRespuestaRadicadoAsync(
@@ -203,6 +184,109 @@ FECHA_RESPUESTA AS SourceUpdatedAt",
             return Success(candidates, candidates.Count == 0 ? "Sin documentos" : "OK", requestId);
         }
 
+        private async Task<AppResponses<List<RespuestaHistoricalBackfillDocumentCandidate>>> ResolveMainDocumentsByRespuestaAsync(
+            RespuestaHistoricalBackfillSourceRow source,
+            string defaultDbAlias,
+            string requestId)
+        {
+            try
+            {
+                var candidates = new List<RespuestaHistoricalBackfillDocumentCandidate>();
+
+                var mainDocuments = await QueryCabinetDocumentsAsync(
+                    MainDocumentCabinet,
+                    "IDREGISTRORESP",
+                    source.IdRespuestaRadicado,
+                    source,
+                    defaultDbAlias,
+                    requestId);
+
+                if (!mainDocuments.success)
+                {
+                    return mainDocuments;
+                }
+
+                candidates.AddRange(mainDocuments.data ?? []);
+
+                if (!string.IsNullOrWhiteSpace(source.Radicado))
+                {
+                    var relatedDocuments = await QueryCabinetDocumentsAsync(
+                        RelatedDocumentCabinet,
+                        "ENLASE",
+                        source.Radicado.Trim(),
+                        source,
+                        defaultDbAlias,
+                        requestId);
+
+                    if (!relatedDocuments.success)
+                    {
+                        return relatedDocuments;
+                    }
+
+                    candidates.AddRange(relatedDocuments.data ?? []);
+                }
+
+                return Success(candidates, candidates.Count == 0 ? "Sin documentos principales" : "OK", requestId);
+            }
+            catch (Exception ex)
+            {
+                return Failure<List<RespuestaHistoricalBackfillDocumentCandidate>>(
+                    "Repository",
+                    MainDocumentCabinet,
+                    ex.Message,
+                    requestId);
+            }
+        }
+
+        private async Task<AppResponses<List<RespuestaHistoricalBackfillDocumentCandidate>>> QueryCabinetDocumentsAsync(
+            string cabinet,
+            string filterColumn,
+            object filterValue,
+            RespuestaHistoricalBackfillSourceRow source,
+            string defaultDbAlias,
+            string requestId)
+        {
+            var query = new QueryOptions
+            {
+                TableName = cabinet,
+                DefaultAlias = defaultDbAlias.Trim(),
+                RawSelect = "ID AS IdDocumento",
+                Filters = new Dictionary<string, object>
+                {
+                    [filterColumn] = filterValue
+                },
+                OrderByFields =
+                [
+                    new OrderByField { Column = "ID", Direction = "ASC" }
+                ]
+            };
+
+            var result = await _engine.GetAllAsync<RespuestaHistoricalMainDocumentRow>(query);
+            if (!result.Success)
+            {
+                return Failure<List<RespuestaHistoricalBackfillDocumentCandidate>>(
+                    "Repository",
+                    cabinet,
+                    result.ErrorMessage ?? $"No fue posible consultar documentos en {cabinet}",
+                    requestId);
+            }
+
+            var candidates = (result.Data ?? [])
+                .Where(row => row.IdDocumento > 0)
+                .Select(row => new RespuestaHistoricalBackfillDocumentCandidate
+                {
+                    SourceType = "principal",
+                    IdRespuestaRadicado = source.IdRespuestaRadicado,
+                    IdDocumento = row.IdDocumento,
+                    Gabinete = cabinet,
+                    StableSourceId = BuildMainStableSourceId(source.IdRespuestaRadicado, cabinet, row.IdDocumento),
+                    ContentHash = BuildSourceHash(source.IdRespuestaRadicado, row.IdDocumento, source.SourceUpdatedAt)
+                })
+                .ToList();
+
+            return Success(candidates, candidates.Count == 0 ? "Sin documentos" : "OK", requestId);
+        }
+
         public static string BuildMainStableSourceId(long idRespuestaRadicado, string gabinete, long idDocumento)
         {
             return $"historico:principal:{idRespuestaRadicado}:{gabinete}:{idDocumento}";
@@ -224,9 +308,10 @@ FECHA_RESPUESTA AS SourceUpdatedAt",
             return filters;
         }
 
-        private static List<string> BuildRawConditions(RespuestaHistoricalBackfillOptions options)
+        private static List<string> BuildRawConditions(RespuestaHistoricalBackfillOptions options, bool hasStructuredFilters)
         {
-            var conditions = new List<string> { "AND FECHA_RESPUESTA IS NOT NULL" };
+            var prefix = hasStructuredFilters ? "AND" : "WHERE";
+            var conditions = new List<string> { $"{prefix} FECHA_RESPUETA IS NOT NULL" };
             var desdeId = options.DesdeIdRespuestaRadicado.GetValueOrDefault();
             if (desdeId > 0)
             {
@@ -297,6 +382,11 @@ FECHA_RESPUESTA AS SourceUpdatedAt",
                 ],
                 meta = new AppMeta { Status = "repository_error", RequestId = requestId }
             };
+        }
+
+        private sealed class RespuestaHistoricalMainDocumentRow
+        {
+            public long IdDocumento { get; set; }
         }
     }
 }
