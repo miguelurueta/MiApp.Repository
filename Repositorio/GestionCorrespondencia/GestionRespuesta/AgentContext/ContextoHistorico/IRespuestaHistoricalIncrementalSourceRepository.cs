@@ -25,8 +25,9 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
         private const string SourceTableName = "ra_respuesta_radicado";
         private static readonly HashSet<string> AllowedUpdatedAtColumns = new(StringComparer.OrdinalIgnoreCase)
         {
+            "UpdatedAt",
             "UPDATED_AT",
-            "FECHA_ACTUALIZACION_CONTEXTO"
+            "FechaActualizacionContexto"
         };
 
         private readonly IDapperCrudEngine _engine;
@@ -53,7 +54,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 options,
                 RespuestaHistoricalIncrementalModes.ByIdPlusReconciliation,
                 RespuestaHistoricalIncrementalCapabilities.InsertOnly,
-                BuildByIdConditions(options),
+                BuildByIdConditions(options, HasTramiteDocumentoFilter(options.TramiteDocumento)),
                 reliableUpdatedAtColumn: null);
         }
 
@@ -71,7 +72,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 options,
                 RespuestaHistoricalIncrementalModes.ByUpdatedAt,
                 RespuestaHistoricalIncrementalCapabilities.UpdatedAtIncremental,
-                BuildUpdatedAtConditions(options, updatedAtColumn),
+                BuildUpdatedAtConditions(options, updatedAtColumn, HasTramiteDocumentoFilter(options.TramiteDocumento)),
                 updatedAtColumn);
         }
 
@@ -88,7 +89,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 options,
                 RespuestaHistoricalIncrementalModes.Reconciliation,
                 RespuestaHistoricalIncrementalCapabilities.Reconciliation,
-                BuildReconciliationConditions(options),
+                BuildReconciliationConditions(options, hasStructuredFilters: false),
                 reliableUpdatedAtColumn: null);
         }
 
@@ -202,7 +203,7 @@ ID_TAREA_WF AS IdTareaWf,
 RADICADO_RESPUESTA AS RadicadoRespuesta,
 FECHA_REGISTRO AS FechaRegistro,
 FECHA_VENCE AS FechaVence,
-FECHA_RESPUESTA AS FechaRespuesta,
+FECHA_RESPUETA AS FechaRespuesta,
 ESTADO_RESPUESTA AS EstadoRespuesta,
 ESTADO_APROBACION AS EstadoAprobacion,
 TIPO_RESPUESTA AS TipoRespuesta,
@@ -212,7 +213,7 @@ DESTINATARIO AS Destinatario,
 AREA_RESPONSABLE AS AreaResponsable,
 USUARIO_RESPONSABLE AS UsuarioResponsable,
 ID_IMAGEN_RESPUESTA AS IdImagenRespuesta,
-COALESCE({reliableUpdatedAtColumn ?? "FECHA_RESPUESTA"}, FECHA_RESPUESTA) AS SourceUpdatedAt,
+COALESCE({reliableUpdatedAtColumn ?? "FECHA_RESPUETA"}, FECHA_RESPUETA) AS SourceUpdatedAt,
 '{mode}' AS DetectionMode,
 '{capability}' AS Capability,
 {updatedAtSelect}",
@@ -226,9 +227,15 @@ COALESCE({reliableUpdatedAtColumn ?? "FECHA_RESPUESTA"}, FECHA_RESPUESTA) AS Sou
             };
         }
 
-        private static List<string> BuildByIdConditions(RespuestaHistoricalIncrementalOptions options)
+        private static bool HasTramiteDocumentoFilter(string? tramiteDocumento)
         {
-            var conditions = new List<string> { "AND FECHA_RESPUESTA IS NOT NULL" };
+            return !string.IsNullOrWhiteSpace(tramiteDocumento);
+        }
+
+        private static List<string> BuildByIdConditions(RespuestaHistoricalIncrementalOptions options, bool hasStructuredFilters)
+        {
+            var prefix = hasStructuredFilters ? "AND" : "WHERE";
+            var conditions = new List<string> { $"{prefix} FECHA_RESPUETA IS NOT NULL" };
             var desdeId = options.DesdeIdRespuestaRadicado.GetValueOrDefault();
             if (desdeId > 0)
             {
@@ -244,9 +251,12 @@ COALESCE({reliableUpdatedAtColumn ?? "FECHA_RESPUESTA"}, FECHA_RESPUESTA) AS Sou
             return conditions;
         }
 
-        private static List<string> BuildUpdatedAtConditions(RespuestaHistoricalIncrementalOptions options, string updatedAtColumn)
+        private static List<string> BuildUpdatedAtConditions(
+            RespuestaHistoricalIncrementalOptions options,
+            string updatedAtColumn,
+            bool hasStructuredFilters)
         {
-            var conditions = BuildByIdConditions(options);
+            var conditions = BuildByIdConditions(options, hasStructuredFilters);
             if (options.DesdeFechaActualizacion.HasValue)
             {
                 conditions.Add($"AND {updatedAtColumn} > '{FormatSqlDate(options.DesdeFechaActualizacion.Value)}'");
@@ -260,9 +270,12 @@ COALESCE({reliableUpdatedAtColumn ?? "FECHA_RESPUESTA"}, FECHA_RESPUESTA) AS Sou
             return conditions;
         }
 
-        private static List<string> BuildReconciliationConditions(RespuestaHistoricalReconciliationOptions options)
+        private static List<string> BuildReconciliationConditions(
+            RespuestaHistoricalReconciliationOptions options,
+            bool hasStructuredFilters)
         {
-            var conditions = new List<string> { "AND FECHA_RESPUESTA IS NOT NULL" };
+            var prefix = hasStructuredFilters ? "AND" : "WHERE";
+            var conditions = new List<string> { $"{prefix} FECHA_RESPUETA IS NOT NULL" };
             var desdeId = options.DesdeIdRespuestaRadicado.GetValueOrDefault();
             if (desdeId > 0)
             {
@@ -277,12 +290,12 @@ COALESCE({reliableUpdatedAtColumn ?? "FECHA_RESPUESTA"}, FECHA_RESPUESTA) AS Sou
 
             if (options.DesdeFechaRespuesta.HasValue)
             {
-                conditions.Add($"AND FECHA_RESPUESTA >= '{FormatSqlDate(options.DesdeFechaRespuesta.Value)}'");
+                conditions.Add($"AND FECHA_RESPUETA >= '{FormatSqlDate(options.DesdeFechaRespuesta.Value)}'");
             }
 
             if (options.HastaFechaRespuesta.HasValue)
             {
-                conditions.Add($"AND FECHA_RESPUESTA <= '{FormatSqlDate(options.HastaFechaRespuesta.Value)}'");
+                conditions.Add($"AND FECHA_RESPUETA <= '{FormatSqlDate(options.HastaFechaRespuesta.Value)}'");
             }
 
             return conditions;

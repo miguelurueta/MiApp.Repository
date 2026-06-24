@@ -27,18 +27,21 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
     {
         Task<AppResponses<int>> InsertAsync(RespuestaHistoricalContextEventRecord record, string defaultDbAlias, string requestId);
         Task<AppResponses<List<RespuestaHistoricalContextEventRecord>>> SearchByOperationAsync(string operationId, string defaultDbAlias, string requestId);
+        Task<AppResponses<List<RespuestaHistoricalContextEventRecord>>> SearchFailedAsync(string? errorCode, int maxRegistros, string defaultDbAlias, string requestId);
     }
 
     public interface IRespuestaHistoricalIndexOperationRepository
     {
         Task<AppResponses<int>> InsertAsync(RespuestaHistoricalIndexOperationRecord record, string defaultDbAlias, string requestId);
         Task<AppResponses<List<RespuestaHistoricalIndexOperationRecord>>> GetByOperationIdAsync(string operationId, string defaultDbAlias, string requestId);
+        Task<AppResponses<List<RespuestaHistoricalIndexOperationRecord>>> GetRecentAsync(int maxRegistros, string defaultDbAlias, string requestId);
     }
 
     public interface IRespuestaHistoricalContextCheckpointRepository
     {
         Task<AppResponses<int>> InsertAsync(RespuestaHistoricalContextCheckpointRecord record, string defaultDbAlias, string requestId);
         Task<AppResponses<List<RespuestaHistoricalContextCheckpointRecord>>> GetByProcessAsync(string processName, string checkpointType, string defaultDbAlias, string requestId);
+        Task<AppResponses<List<RespuestaHistoricalContextCheckpointRecord>>> GetRecentAsync(int maxRegistros, string defaultDbAlias, string requestId);
     }
 
     public sealed class RespuestaHistoricalContextIndexRepository : IRespuestaHistoricalContextIndexRepository
@@ -324,6 +327,30 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 "context_event_search_by_operation",
                 new Dictionary<string, object> { ["operation_id"] = operationId.Trim() });
         }
+
+        public Task<AppResponses<List<RespuestaHistoricalContextEventRecord>>> SearchFailedAsync(
+            string? errorCode,
+            int maxRegistros,
+            string defaultDbAlias,
+            string requestId)
+        {
+            var filters = new Dictionary<string, object> { ["event_status"] = "failed" };
+            if (!string.IsNullOrWhiteSpace(errorCode))
+            {
+                filters["error_code"] = errorCode.Trim();
+            }
+
+            return QueryRecordsAsync<RespuestaHistoricalContextEventRecord>(
+                _engine,
+                _logger,
+                TableName,
+                defaultDbAlias,
+                requestId,
+                "context_event_search_failed",
+                filters,
+                rawConditions: null,
+                limit: Math.Clamp(maxRegistros, 1, 500));
+        }
     }
 
     public sealed class RespuestaHistoricalIndexOperationRepository : IRespuestaHistoricalIndexOperationRepository
@@ -381,6 +408,23 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 requestId,
                 "index_operation_get_by_operation",
                 new Dictionary<string, object> { ["operation_id"] = operationId.Trim() });
+        }
+
+        public Task<AppResponses<List<RespuestaHistoricalIndexOperationRecord>>> GetRecentAsync(
+            int maxRegistros,
+            string defaultDbAlias,
+            string requestId)
+        {
+            return QueryRecordsAsync<RespuestaHistoricalIndexOperationRecord>(
+                _engine,
+                _logger,
+                TableName,
+                defaultDbAlias,
+                requestId,
+                "index_operation_get_recent",
+                new Dictionary<string, object>(),
+                rawConditions: null,
+                limit: Math.Clamp(maxRegistros, 1, 200));
         }
     }
 
@@ -443,6 +487,23 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                     ["process_name"] = processName.Trim(),
                     ["checkpoint_type"] = checkpointType.Trim()
                 });
+        }
+
+        public Task<AppResponses<List<RespuestaHistoricalContextCheckpointRecord>>> GetRecentAsync(
+            int maxRegistros,
+            string defaultDbAlias,
+            string requestId)
+        {
+            return QueryRecordsAsync<RespuestaHistoricalContextCheckpointRecord>(
+                _engine,
+                _logger,
+                TableName,
+                defaultDbAlias,
+                requestId,
+                "context_checkpoint_get_recent",
+                new Dictionary<string, object>(),
+                rawConditions: null,
+                limit: Math.Clamp(maxRegistros, 1, 100));
         }
     }
 
@@ -528,7 +589,8 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
             string requestId,
             string operationName,
             Dictionary<string, object> filters,
-            List<string>? rawConditions = null) where T : class
+            List<string>? rawConditions = null,
+            int limit = 500) where T : class
         {
             if (string.IsNullOrWhiteSpace(defaultDbAlias))
             {
@@ -542,7 +604,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 DefaultAlias = defaultDbAlias.Trim(),
                 Filters = filters,
                 RawConditions = rawConditions ?? [],
-                Limit = 500
+                Limit = limit
             };
 
             var result = await engine.GetAllAsync<T>(options);
