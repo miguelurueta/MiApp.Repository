@@ -18,9 +18,13 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
     {
         Task<AppResponses<int>> InsertAsync(RespuestaHistoricalDocumentIndexRecord record, string defaultDbAlias, string requestId);
         Task<AppResponses<int>> InsertFragmentAsync(RespuestaHistoricalDocumentFragmentRecord record, string defaultDbAlias, string requestId);
+        Task<AppResponses<int>> DeleteFragmentsByDocumentContextIdAsync(long documentContextId, string defaultDbAlias, string requestId);
+        Task<AppResponses<int>> CountFragmentsByDocumentContextIdsAsync(IReadOnlyCollection<long> documentContextIds, string defaultDbAlias, string requestId);
         Task<AppResponses<int>> UpdateExtractionAsync(RespuestaHistoricalDocumentIndexRecord record, string defaultDbAlias, string requestId);
         Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> GetByStableSourceIdAsync(string stableSourceId, string defaultDbAlias, string requestId);
         Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> SearchByIdRespuestaRadicadoAsync(long idRespuestaRadicado, bool includeFailed, string defaultDbAlias, string requestId);
+        Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> SearchByRangeAsync(long desdeIdRespuestaRadicado, long hastaIdRespuestaRadicado, IReadOnlyCollection<string> statuses, int maxRegistros, string defaultDbAlias, string requestId);
+        Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> SearchByStableSourceIdsAsync(IReadOnlyCollection<string> stableSourceIds, string defaultDbAlias, string requestId);
     }
 
     public interface IRespuestaHistoricalContextEventRepository
@@ -159,6 +163,110 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
             return InsertRecordAsync(_engine, _logger, FragmentTableName, record, defaultDbAlias, requestId, "document_fragment");
         }
 
+        public async Task<AppResponses<int>> DeleteFragmentsByDocumentContextIdAsync(long documentContextId, string defaultDbAlias, string requestId)
+        {
+            if (documentContextId <= 0)
+            {
+                return Validation<int>("document_context_id", "DocumentContextId requerido", requestId);
+            }
+
+            var options = new QueryOptions
+            {
+                TableName = FragmentTableName,
+                DefaultAlias = defaultDbAlias,
+                Filters = new Dictionary<string, object>
+                {
+                    ["document_context_id"] = documentContextId
+                },
+                EnableAudit = true
+            };
+
+            var sw = Stopwatch.StartNew();
+            var result = await _engine.DeleteAsync<RespuestaHistoricalDocumentFragmentRecord>(options);
+            sw.Stop();
+
+            if (!result.Success)
+            {
+                _logger.LogWarning(
+                    "RespuestaHistoricalDocumentIndex delete fragments failed requestId={RequestId} documentContextId={DocumentContextId} durationMs={DurationMs} errorCode={ErrorCode}",
+                    requestId,
+                    documentContextId,
+                    sw.ElapsedMilliseconds,
+                    result.ErrorCode);
+
+                return Failure<int>("Repository", "document_fragment_delete", result.ErrorMessage, requestId);
+            }
+
+            var rows = result.TotalRecords.GetValueOrDefault();
+            _logger.LogInformation(
+                "RespuestaHistoricalDocumentIndex delete fragments requestId={RequestId} documentContextId={DocumentContextId} rows={Rows} durationMs={DurationMs}",
+                requestId,
+                documentContextId,
+                rows,
+                sw.ElapsedMilliseconds);
+
+            return new AppResponses<int>
+            {
+                success = true,
+                message = "OK",
+                data = rows,
+                meta = new AppMeta { Status = "success", RequestId = requestId, Total = rows },
+                errors = []
+            };
+        }
+
+        public async Task<AppResponses<int>> CountFragmentsByDocumentContextIdsAsync(IReadOnlyCollection<long> documentContextIds, string defaultDbAlias, string requestId)
+        {
+            var ids = documentContextIds
+                .Where(x => x > 0)
+                .Distinct()
+                .Take(1000)
+                .ToList();
+
+            if (ids.Count == 0)
+            {
+                return new AppResponses<int>
+                {
+                    success = true,
+                    message = "Sin documentos",
+                    data = 0,
+                    meta = new AppMeta { Status = "empty", RequestId = requestId, Total = 0 },
+                    errors = []
+                };
+            }
+
+            var rawConditions = new List<string>
+            {
+                $"WHERE document_context_id IN ({string.Join(",", ids)})"
+            };
+
+            var result = await QueryRecordsAsync<RespuestaHistoricalDocumentFragmentRecord>(
+                _engine,
+                _logger,
+                FragmentTableName,
+                defaultDbAlias,
+                requestId,
+                "document_fragment_count_by_context_ids",
+                new Dictionary<string, object>(),
+                rawConditions,
+                10000);
+
+            if (!result.success)
+            {
+                return Failure<int>("Repository", "document_fragment_count", result.message, requestId);
+            }
+
+            var total = result.data?.Count ?? 0;
+            return new AppResponses<int>
+            {
+                success = true,
+                message = "OK",
+                data = total,
+                meta = new AppMeta { Status = "success", RequestId = requestId, Total = total },
+                errors = []
+            };
+        }
+
         public async Task<AppResponses<int>> UpdateExtractionAsync(RespuestaHistoricalDocumentIndexRecord record, string defaultDbAlias, string requestId)
         {
             if (record == null)
@@ -273,6 +381,103 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 "document_index_search_by_respuesta",
                 new Dictionary<string, object> { ["id_respuesta_radicado"] = idRespuestaRadicado },
                 rawConditions);
+        }
+
+        public Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> SearchByRangeAsync(
+            long desdeIdRespuestaRadicado,
+            long hastaIdRespuestaRadicado,
+            IReadOnlyCollection<string> statuses,
+            int maxRegistros,
+            string defaultDbAlias,
+            string requestId)
+        {
+            if (desdeIdRespuestaRadicado <= 0 || hastaIdRespuestaRadicado < desdeIdRespuestaRadicado)
+            {
+                return Task.FromResult(Validation<List<RespuestaHistoricalDocumentIndexRecord>>("rango", "Rango de respuestas invalido", requestId));
+            }
+
+            var rawConditions = new List<string>
+            {
+                $"WHERE id_respuesta_radicado >= {desdeIdRespuestaRadicado}",
+                $"AND id_respuesta_radicado <= {hastaIdRespuestaRadicado}"
+            };
+
+            AppendStatusCondition(rawConditions, statuses);
+
+            return QueryRecordsAsync<RespuestaHistoricalDocumentIndexRecord>(
+                _engine,
+                _logger,
+                TableName,
+                defaultDbAlias,
+                requestId,
+                "document_index_search_by_range",
+                new Dictionary<string, object>(),
+                rawConditions,
+                Math.Clamp(maxRegistros, 1, 1000));
+        }
+
+        public async Task<AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>> SearchByStableSourceIdsAsync(
+            IReadOnlyCollection<string> stableSourceIds,
+            string defaultDbAlias,
+            string requestId)
+        {
+            var ids = stableSourceIds
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(1000)
+                .ToList();
+
+            if (ids.Count == 0)
+            {
+                return Validation<List<RespuestaHistoricalDocumentIndexRecord>>("stableSourceIds", "StableSourceIds requerido", requestId);
+            }
+
+            var rows = new List<RespuestaHistoricalDocumentIndexRecord>();
+            foreach (var stableSourceId in ids)
+            {
+                var item = await GetByStableSourceIdAsync(stableSourceId, defaultDbAlias, requestId);
+                if (!item.success)
+                {
+                    return item;
+                }
+
+                rows.AddRange(item.data ?? []);
+            }
+
+            return new AppResponses<List<RespuestaHistoricalDocumentIndexRecord>>
+            {
+                success = true,
+                message = rows.Count == 0 ? "Sin resultados" : "OK",
+                data = rows,
+                meta = new AppMeta { Status = rows.Count == 0 ? "empty" : "success", RequestId = requestId, Total = rows.Count },
+                errors = []
+            };
+        }
+
+        private static void AppendStatusCondition(List<string> rawConditions, IReadOnlyCollection<string> statuses)
+        {
+            var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "pending",
+                "failed",
+                "unsupported",
+                "pending_ocr",
+                "ready",
+                "skipped",
+                "skipped_duplicate"
+            };
+
+            var selected = statuses
+                .Where(x => allowed.Contains(x))
+                .Select(x => $"'{x.ToLowerInvariant()}'")
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (selected.Count > 0)
+            {
+                rawConditions.Add($"AND extraction_status IN ({string.Join(",", selected)})");
+            }
         }
     }
 
