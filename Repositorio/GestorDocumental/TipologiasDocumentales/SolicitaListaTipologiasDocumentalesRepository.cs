@@ -1,6 +1,6 @@
-using Dapper;
+using System.Text.RegularExpressions;
 using MiApp.DTOs.DTOs.Common;
-using MiApp.Repository.Repositorio.DataAccess;
+using MiApp.Repository.DataAccess;
 using Microsoft.Extensions.Logging;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
@@ -14,16 +14,28 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
         Task<List<ResponseDropdownDto>> SolicitaPorSubSerieAsync(long idSubSerie, string defaultDbAlias, string requestId);
     }
 
-    public sealed class SolicitaListaTipologiasDocumentalesRepository : ISolicitaListaTipologiasDocumentalesRepository
+    public interface IContextoTipologiaResolverRepository
     {
-        private readonly IDbConnectionFactory _connectionFactory;
+        Task<string?> SolicitaNombreCampoTramiteRutaAsync(int idRutaWf, string defaultDbAlias, string requestId);
+        Task<string?> SolicitaNombreTramiteWorkflowAsync(long idTareaWf, string nombreRutaWorkflow, string nombreCampoTramite, string defaultDbAlias, string requestId);
+        Task<long?> SolicitaIdTipoTramitePorDescripcionAsync(string nombreTramite, string defaultDbAlias, string requestId);
+        Task<long?> SolicitaIdTipoTramiteExternoPorNombreAsync(string nombreTramite, string defaultDbAlias, string requestId);
+        Task<long?> SolicitaIdExpedientePorRadicadoExternoAsync(string radicadoExterno, string defaultDbAlias, string requestId);
+        Task<long?> SolicitaIdExpedienteSiiAsync(string matricula, string nombreGabinete, string defaultDbAlias, string requestId);
+    }
+
+    public sealed class SolicitaListaTipologiasDocumentalesRepository :
+        ISolicitaListaTipologiasDocumentalesRepository,
+        IContextoTipologiaResolverRepository
+    {
+        private readonly IDapperCrudEngine _engine;
         private readonly ILogger<SolicitaListaTipologiasDocumentalesRepository> _logger;
 
         public SolicitaListaTipologiasDocumentalesRepository(
-            IDbConnectionFactory connectionFactory,
+            IDapperCrudEngine engine,
             ILogger<SolicitaListaTipologiasDocumentalesRepository> logger)
         {
-            _connectionFactory = connectionFactory;
+            _engine = engine;
             _logger = logger;
         }
 
@@ -66,20 +78,23 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
             string defaultDbAlias,
             string requestId)
         {
-            const string sql = """
-                SELECT DISTINCT
-                    tds.Id_Tipo_Doc_Series AS Id,
-                    tds.Descripcion_Documento AS Descripcion
-                FROM tipo_doc_series tds
-                WHERE (tds.Series_Documentales_Id_Series = @idSerie
-                       AND tds.Estado_Tipo = 1
-                       AND tds.sub_serie_id_serie IS NULL)
-                   OR tds.tipo_doc_trasversal = 1
-                ORDER BY tds.Descripcion_Documento;
-                """;
+            var options = new QueryOptions
+            {
+                TableName = "tipo_doc_series tds",
+                DefaultAlias = defaultDbAlias.Trim(),
+                RawSelect = "DISTINCT tds.Id_Tipo_Doc_Series AS Id, tds.Descripcion_Documento AS Descripcion",
+                Filters = new Dictionary<string, object> { ["Series_Documentales_Id_Series"] = idSerie },
+                RawConditions =
+                [
+                    "AND tds.Estado_Tipo = 1 AND tds.sub_serie_id_serie IS NULL OR tds.tipo_doc_trasversal = 1"
+                ],
+                OrderByFields =
+                [
+                    new OrderByField { Column = "tds.Descripcion_Documento", Direction = "ASC" }
+                ]
+            };
 
-            // tipo_doc_trasversal = 1 agrega tipologias transversales sin romper la precedencia del filtro principal; por eso la condicion principal va entre parentesis.
-            return await ExecuteDropdownQueryAsync(sql, new { idSerie }, defaultDbAlias, requestId, "TRD_SERIE");
+            return await ExecuteDropdownQueryAsync(options, defaultDbAlias, requestId, "TRD_SERIE");
         }
 
         public async Task<List<ResponseDropdownDto>> SolicitaPorSubSerieAsync(
@@ -87,18 +102,145 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
             string defaultDbAlias,
             string requestId)
         {
-            const string sql = """
-                SELECT DISTINCT
-                    tds.Id_Tipo_Doc_Series AS Id,
-                    tds.Descripcion_Documento AS Descripcion
-                FROM tipo_doc_series tds
-                WHERE (tds.sub_serie_id_serie = @idSubSerie AND tds.Estado_Tipo = 1)
-                   OR tds.tipo_doc_trasversal = 1
-                ORDER BY tds.Descripcion_Documento;
-                """;
+            var options = new QueryOptions
+            {
+                TableName = "tipo_doc_series tds",
+                DefaultAlias = defaultDbAlias.Trim(),
+                RawSelect = "DISTINCT tds.Id_Tipo_Doc_Series AS Id, tds.Descripcion_Documento AS Descripcion",
+                Filters = new Dictionary<string, object> { ["sub_serie_id_serie"] = idSubSerie },
+                RawConditions =
+                [
+                    "AND tds.Estado_Tipo = 1 OR tds.tipo_doc_trasversal = 1"
+                ],
+                OrderByFields =
+                [
+                    new OrderByField { Column = "tds.Descripcion_Documento", Direction = "ASC" }
+                ]
+            };
 
-            // tipo_doc_trasversal = 1 agrega tipologias transversales sin romper la precedencia del filtro principal; por eso la condicion principal va entre parentesis.
-            return await ExecuteDropdownQueryAsync(sql, new { idSubSerie }, defaultDbAlias, requestId, "TRD_SUBSERIE");
+            return await ExecuteDropdownQueryAsync(options, defaultDbAlias, requestId, "TRD_SUBSERIE");
+        }
+
+        public async Task<string?> SolicitaNombreCampoTramiteRutaAsync(int idRutaWf, string defaultDbAlias, string requestId)
+        {
+            var result = await _engine.GetAllAsync<NombreCampoTramiteRutaRow>(
+                new QueryOptions
+                {
+                    TableName = "configuracion_listado_ruta",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns = ["Nombre_Campo AS NombreCampo"],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["Rutas_Workflow_id_Ruta"] = idRutaWf,
+                        ["campo_tramite"] = 1
+                    },
+                    Limit = 1
+                });
+
+            EnsureSuccess(result, "configuracion_listado_ruta");
+            var nombreCampo = Normalize(result.Data?.FirstOrDefault()?.NombreCampo);
+            if (!string.IsNullOrWhiteSpace(nombreCampo))
+            {
+                DynamicTableQueryOptions.ValidateIdentifier(nombreCampo, nameof(nombreCampo));
+            }
+
+            _logger.LogInformation(
+                "tipologias.context.resolve.workflow.field requestId={RequestId} alias={Alias} idRutaWf={IdRutaWf} found={Found}",
+                requestId,
+                defaultDbAlias,
+                idRutaWf,
+                !string.IsNullOrWhiteSpace(nombreCampo));
+
+            return nombreCampo;
+        }
+
+        public async Task<string?> SolicitaNombreTramiteWorkflowAsync(
+            long idTareaWf,
+            string nombreRutaWorkflow,
+            string nombreCampoTramite,
+            string defaultDbAlias,
+            string requestId)
+        {
+            var options = DynamicTableQueryOptions.ForWorkflowRoute(
+                nombreRutaWorkflow,
+                defaultDbAlias,
+                $"{DynamicTableQueryOptions.ValidateIdentifier(nombreCampoTramite, nameof(nombreCampoTramite))} AS NombreTramite",
+                new Dictionary<string, object>
+                {
+                    ["INICIO_TAREAS_WORKFLOW_ID_TAREA"] = idTareaWf
+                });
+
+            var result = await _engine.GetAllAsync<NombreTramiteWorkflowRow>(options);
+            EnsureSuccess(result, options.TableName);
+            var nombreTramite = Normalize(result.Data?.FirstOrDefault()?.NombreTramite);
+
+            _logger.LogInformation(
+                "tipologias.context.resolve.workflow.value requestId={RequestId} alias={Alias} idTareaWf={IdTareaWf} nombreRutaWorkflow={NombreRutaWorkflow} found={Found}",
+                requestId,
+                defaultDbAlias,
+                idTareaWf,
+                nombreRutaWorkflow,
+                !string.IsNullOrWhiteSpace(nombreTramite));
+
+            return nombreTramite;
+        }
+
+        public Task<long?> SolicitaIdTipoTramitePorDescripcionAsync(string nombreTramite, string defaultDbAlias, string requestId)
+        {
+            return SolicitaIdTipoTramiteAsync(
+                new Dictionary<string, object> { ["Descripcion_Doc"] = nombreTramite.Trim() },
+                defaultDbAlias,
+                requestId,
+                "tipo_doc_entrante.descripcion");
+        }
+
+        public Task<long?> SolicitaIdTipoTramiteExternoPorNombreAsync(string nombreTramite, string defaultDbAlias, string requestId)
+        {
+            return SolicitaIdTipoTramiteAsync(
+                new Dictionary<string, object>
+                {
+                    ["nombre_tramite"] = nombreTramite.Trim(),
+                    ["tipo_tramite"] = 2
+                },
+                defaultDbAlias,
+                requestId,
+                "tipo_doc_entrante.externo");
+        }
+
+        public async Task<long?> SolicitaIdExpedientePorRadicadoExternoAsync(string radicadoExterno, string defaultDbAlias, string requestId)
+        {
+            var result = await _engine.GetAllAsync<ExpedienteIdRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_relacion_radicado_externo_expediente",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns = ["expediente_archivo_ID_EXPEDIENTE AS IdExpediente"],
+                    Filters = new Dictionary<string, object> { ["RadicadoExterno"] = radicadoExterno.Trim() },
+                    Limit = 1
+                });
+
+            EnsureSuccess(result, "ra_relacion_radicado_externo_expediente");
+            return NormalizePositive(result.Data?.FirstOrDefault()?.IdExpediente);
+        }
+
+        public async Task<long?> SolicitaIdExpedienteSiiAsync(string matricula, string nombreGabinete, string defaultDbAlias, string requestId)
+        {
+            var result = await _engine.GetAllAsync<ExpedienteIdRow>(
+                new QueryOptions
+                {
+                    TableName = "ra_sii_cache_exepediente",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns = ["IdExpediente AS IdExpediente"],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["Matricula"] = matricula.Trim(),
+                        ["NombreGabinete"] = nombreGabinete.Trim()
+                    },
+                    Limit = 1
+                });
+
+            EnsureSuccess(result, "ra_sii_cache_exepediente");
+            return NormalizePositive(result.Data?.FirstOrDefault()?.IdExpediente);
         }
 
         private async Task<List<ResponseDropdownDto>> SolicitaPorTramiteAsync(
@@ -108,23 +250,27 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
             string requestId,
             string contexto)
         {
-            var column = esEntrante
-                ? "rdt.tipo_doc_entrante_id_Tipo_Doc_Entrante"
-                : "rdt.tipo_doc_saliente_id_Tip_Doc_Saliente";
+            var filterColumn = esEntrante
+                ? "tipo_doc_entrante_id_Tipo_Doc_Entrante"
+                : "tipo_doc_saliente_id_Tip_Doc_Saliente";
 
-            var sql = $"""
-                SELECT DISTINCT
-                    tds.Id_Tipo_Doc_Series AS Id,
-                    tds.Descripcion_Documento AS Descripcion
-                FROM ra_dig_tipos_docum_lista_chequeo rdt
-                INNER JOIN tipo_doc_series tds
-                    ON tds.Id_Tipo_Doc_Series = rdt.tipo_doc_series_Id_Tipo_Doc_Series
-                WHERE {column} = @idTipoTramite
-                ORDER BY tds.Descripcion_Documento;
-                """;
+            var options = new QueryOptions
+            {
+                TableName = "ra_dig_tipos_docum_lista_chequeo rdt",
+                DefaultAlias = defaultDbAlias.Trim(),
+                RawSelect = "DISTINCT tds.Id_Tipo_Doc_Series AS Id, tds.Descripcion_Documento AS Descripcion",
+                Joins =
+                [
+                    "INNER JOIN tipo_doc_series tds ON tds.Id_Tipo_Doc_Series = rdt.tipo_doc_series_Id_Tipo_Doc_Series"
+                ],
+                Filters = new Dictionary<string, object> { [filterColumn] = idTipoTramite },
+                OrderByFields =
+                [
+                    new OrderByField { Column = "tds.Descripcion_Documento", Direction = "ASC" }
+                ]
+            };
 
-            // ra_dig_tipos_docum_lista_chequeo solo filtra aplicabilidad del tramite; el ID de salida siempre sale de tipo_doc_series.Id_Tipo_Doc_Series.
-            return await ExecuteDropdownQueryAsync(sql, new { idTipoTramite }, defaultDbAlias, requestId, contexto);
+            return await ExecuteDropdownQueryAsync(options, defaultDbAlias, requestId, contexto);
         }
 
         private async Task<ExpedienteTrdRow?> ObtenerEstructuraExpedienteAsync(
@@ -132,17 +278,22 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
             string defaultDbAlias,
             string requestId)
         {
-            const string sql = """
-                SELECT
-                    CODIGO_SERIE_TRD AS CodigoSerie,
-                    CODIGO_SUB_SERIE_TRD AS CodigoSubSerie
-                FROM expediente_archivo
-                WHERE ID_EXPEDIENTE = @idExpediente
-                LIMIT 1;
-                """;
+            var result = await _engine.GetAllAsync<ExpedienteTrdRow>(
+                new QueryOptions
+                {
+                    TableName = "expediente_archivo",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns =
+                    [
+                        "CODIGO_SERIE_TRD AS CodigoSerie",
+                        "CODIGO_SUB_SERIE_TRD AS CodigoSubSerie"
+                    ],
+                    Filters = new Dictionary<string, object> { ["ID_EXPEDIENTE"] = idExpediente },
+                    Limit = 1
+                });
 
-            using var connection = await _connectionFactory.GetOpenConnectionAsync(defaultDbAlias);
-            var row = await connection.QueryFirstOrDefaultAsync<ExpedienteTrdRow>(sql, new { idExpediente });
+            EnsureSuccess(result, "expediente_archivo");
+            var row = result.Data?.FirstOrDefault();
 
             _logger.LogInformation(
                 "TipologiasDocumentales repository expediente query requestId={RequestId} contexto={Contexto} alias={Alias} found={Found}",
@@ -154,15 +305,44 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
             return row;
         }
 
+        private async Task<long?> SolicitaIdTipoTramiteAsync(
+            Dictionary<string, object> filters,
+            string defaultDbAlias,
+            string requestId,
+            string source)
+        {
+            var result = await _engine.GetAllAsync<TipoTramiteIdRow>(
+                new QueryOptions
+                {
+                    TableName = "tipo_doc_entrante",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns = ["id_Tipo_Doc_Entrante AS IdTipoTramite"],
+                    Filters = filters,
+                    Limit = 1
+                });
+
+            EnsureSuccess(result, source);
+            var idTipoTramite = NormalizePositive(result.Data?.FirstOrDefault()?.IdTipoTramite);
+
+            _logger.LogInformation(
+                "tipologias.context.resolve.tramite.lookup requestId={RequestId} alias={Alias} source={Source} found={Found}",
+                requestId,
+                defaultDbAlias,
+                source,
+                idTipoTramite.HasValue);
+
+            return idTipoTramite;
+        }
+
         private async Task<List<ResponseDropdownDto>> ExecuteDropdownQueryAsync(
-            string sql,
-            object parameters,
+            QueryOptions options,
             string defaultDbAlias,
             string requestId,
             string contexto)
         {
-            using var connection = await _connectionFactory.GetOpenConnectionAsync(defaultDbAlias);
-            var rows = (await connection.QueryAsync<ResponseDropdownDto>(sql, parameters)).ToList();
+            var result = await _engine.GetAllAsync<ResponseDropdownDto>(options);
+            EnsureSuccess(result, options.TableName);
+            var rows = result.Data?.ToList() ?? [];
 
             _logger.LogInformation(
                 "TipologiasDocumentales repository query requestId={RequestId} contexto={Contexto} alias={Alias} rows={Rows}",
@@ -174,10 +354,59 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
             return rows;
         }
 
+        private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        private static long? NormalizePositive(long? value) => value.HasValue && value.Value > 0 ? value.Value : null;
+
+        private static void EnsureSuccess<T>(QueryResult<T>? result, string source) where T : class
+        {
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? $"No fue posible consultar {source}");
+            }
+        }
+
         private sealed class ExpedienteTrdRow
         {
             public long CodigoSerie { get; init; }
             public long? CodigoSubSerie { get; init; }
+        }
+
+        private sealed class NombreCampoTramiteRutaRow { public string? NombreCampo { get; init; } }
+        private sealed class NombreTramiteWorkflowRow { public string? NombreTramite { get; init; } }
+        private sealed class TipoTramiteIdRow { public long? IdTipoTramite { get; init; } }
+        private sealed class ExpedienteIdRow { public long? IdExpediente { get; init; } }
+    }
+
+    public static class DynamicTableQueryOptions
+    {
+        private static readonly Regex SafeIdentifierRegex = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        public static QueryOptions ForWorkflowRoute(
+            string nombreRutaWorkflow,
+            string defaultDbAlias,
+            string rawSelect,
+            Dictionary<string, object> filters)
+        {
+            return new QueryOptions
+            {
+                TableName = $"dat_adic_tar{ValidateIdentifier(nombreRutaWorkflow, nameof(nombreRutaWorkflow))}",
+                DefaultAlias = defaultDbAlias.Trim(),
+                RawSelect = rawSelect,
+                Filters = filters,
+                Limit = 1
+            };
+        }
+
+        public static string ValidateIdentifier(string value, string parameterName)
+        {
+            var normalized = value?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(normalized) || !SafeIdentifierRegex.IsMatch(normalized))
+            {
+                throw new ArgumentException("Identificador dinamico invalido", parameterName);
+            }
+
+            return normalized;
         }
     }
 }
