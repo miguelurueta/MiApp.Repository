@@ -30,7 +30,6 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             OcrArtifact artifact,
             string defaultDbAlias,
             string usuario);
-
         Task<IReadOnlyList<OcrArtifact>> ListByJobAsync(
             long ocrJobId,
             string defaultDbAlias);
