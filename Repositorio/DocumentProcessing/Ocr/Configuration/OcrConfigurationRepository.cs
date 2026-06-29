@@ -30,6 +30,9 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             OcrArtifact artifact,
             string defaultDbAlias,
             string usuario);
+        Task<IReadOnlyList<OcrArtifact>> ListByJobAsync(
+            long ocrJobId,
+            string defaultDbAlias);
     }
 
     public sealed class OcrConfigurationRepository : IOcrConfigurationRepository
@@ -336,6 +339,56 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             }
 
             return result.Data.FirstOrDefault();
+        }
+
+        public async Task<IReadOnlyList<OcrArtifact>> ListByJobAsync(
+            long ocrJobId,
+            string defaultDbAlias)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            if (ocrJobId <= 0)
+            {
+                return Array.Empty<OcrArtifact>();
+            }
+
+            var query = new QueryOptions
+            {
+                TableName = "ra_ocr_artifact",
+                DefaultAlias = defaultDbAlias,
+                Columns =
+                [
+                    "id AS Id",
+                    "ocr_job_id AS OcrJobId",
+                    "artifact_type AS ArtifactType",
+                    "artifact_path AS ArtifactPath",
+                    "artifact_hash AS ArtifactHash",
+                    "size_bytes AS SizeBytes",
+                    "mime_type AS MimeType",
+                    "retention_policy AS RetentionPolicy",
+                    "created_at AS CreatedAt"
+                ],
+                Filters = new Dictionary<string, object>
+                {
+                    ["ocr_job_id"] = ocrJobId
+                },
+                OrderByFields =
+                [
+                    new OrderByField { Column = "created_at", Direction = "ASC" },
+                    new OrderByField { Column = "id", Direction = "ASC" }
+                ]
+            };
+
+            var result = await _engine.GetAllAsync<OcrArtifact>(query);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            return result.Data.ToList();
         }
 
         private static CampoParameterRegla Field(string name)
