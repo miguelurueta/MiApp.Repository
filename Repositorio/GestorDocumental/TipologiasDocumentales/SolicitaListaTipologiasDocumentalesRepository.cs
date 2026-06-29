@@ -16,6 +16,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
 
     public interface IContextoTipologiaResolverRepository
     {
+        Task<string?> SolicitaNombreRutaWorkflowAsync(int idRutaWf, string defaultDbAlias, string requestId);
         Task<string?> SolicitaNombreCampoTramiteRutaAsync(int idRutaWf, string defaultDbAlias, string requestId);
         Task<string?> SolicitaNombreTramiteWorkflowAsync(long idTareaWf, string nombreRutaWorkflow, string nombreCampoTramite, string defaultDbAlias, string requestId);
         Task<long?> SolicitaIdTipoTramitePorDescripcionAsync(string nombreTramite, string defaultDbAlias, string requestId);
@@ -152,6 +153,38 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
                 !string.IsNullOrWhiteSpace(nombreCampo));
 
             return nombreCampo;
+        }
+
+        public async Task<string?> SolicitaNombreRutaWorkflowAsync(int idRutaWf, string defaultDbAlias, string requestId)
+        {
+            var result = await _engine.GetAllAsync<NombreRutaWorkflowRow>(
+                new QueryOptions
+                {
+                    TableName = "rutas_workflow",
+                    DefaultAlias = defaultDbAlias.Trim(),
+                    Columns = ["Nombre_Ruta AS NombreRutaWorkflow"],
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["id_Ruta"] = idRutaWf
+                    },
+                    Limit = 1
+                });
+
+            EnsureSuccess(result, "rutas_workflow");
+            var nombreRutaWorkflow = Normalize(result.Data?.FirstOrDefault()?.NombreRutaWorkflow);
+            if (!string.IsNullOrWhiteSpace(nombreRutaWorkflow))
+            {
+                DynamicTableQueryOptions.ValidateIdentifier(nombreRutaWorkflow, nameof(nombreRutaWorkflow));
+            }
+
+            _logger.LogInformation(
+                "tipologias.context.resolve.workflow.route requestId={RequestId} alias={Alias} idRutaWf={IdRutaWf} found={Found}",
+                requestId,
+                defaultDbAlias,
+                idRutaWf,
+                !string.IsNullOrWhiteSpace(nombreRutaWorkflow));
+
+            return nombreRutaWorkflow;
         }
 
         public async Task<string?> SolicitaNombreTramiteWorkflowAsync(
@@ -373,6 +406,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
         }
 
         private sealed class NombreCampoTramiteRutaRow { public string? NombreCampo { get; init; } }
+        private sealed class NombreRutaWorkflowRow { public string? NombreRutaWorkflow { get; init; } }
         private sealed class NombreTramiteWorkflowRow { public string? NombreTramite { get; init; } }
         private sealed class TipoTramiteIdRow { public long? IdTipoTramite { get; init; } }
         private sealed class ExpedienteIdRow { public long? IdExpediente { get; init; } }
