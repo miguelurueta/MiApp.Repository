@@ -32,6 +32,10 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             string defaultDbAlias,
             int maxBatchSize);
 
+        Task<OcrJob?> GetByIdAsync(
+            long ocrJobId,
+            string defaultDbAlias);
+
         Task<bool> TryStartAsync(
             OcrJob job,
             string defaultDbAlias,
@@ -79,6 +83,18 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             string defaultDbAlias,
             string usuario);
         Task<IReadOnlyList<OcrArtifact>> ListByJobAsync(
+            long ocrJobId,
+            string defaultDbAlias);
+    }
+
+    public interface IOcrTextChunkRepository
+    {
+        Task<IReadOnlyList<long>> CreateManyAsync(
+            IReadOnlyList<OcrTextChunk> chunks,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<IReadOnlyList<OcrTextChunk>> ListByOcrJobAsync(
             long ocrJobId,
             string defaultDbAlias);
     }
@@ -283,14 +299,50 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
                 throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
             }
 
+            var limit = Math.Max(1, maxBatchSize);
+            var jobs = new List<OcrJob>();
+
+            foreach (var status in new[] { "queued", "retry_pending" })
+            {
+                if (jobs.Count >= limit)
+                {
+                    break;
+                }
+
+                var query = BuildPendingJobQuery(defaultDbAlias, status, limit - jobs.Count);
+                var result = await _engine.GetAllAsync<OcrJob>(query);
+                if (!result.Success)
+                {
+                    throw new InvalidOperationException(result.ErrorMessage);
+                }
+
+                jobs.AddRange(result.Data);
+            }
+
+            return jobs
+                .OrderBy(job => job.CreatedAt)
+                .ThenBy(job => job.Id)
+                .Take(limit)
+                .ToList();
+        }
+
+        public async Task<OcrJob?> GetByIdAsync(
+            long ocrJobId,
+            string defaultDbAlias)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            if (ocrJobId <= 0)
+            {
+                return null;
+            }
+
             var query = BuildJobQuery(defaultDbAlias);
-            query.MultiValueFilters["status"] = new List<object> { "queued", "retry_pending" };
-            query.OrderByFields =
-            [
-                new OrderByField { Column = "created_at", Direction = "ASC" },
-                new OrderByField { Column = "id", Direction = "ASC" }
-            ];
-            query.Limit = Math.Max(1, maxBatchSize);
+            query.Filters["id"] = ocrJobId;
+            query.Limit = 1;
 
             var result = await _engine.GetAllAsync<OcrJob>(query);
             if (!result.Success)
@@ -298,7 +350,7 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
                 throw new InvalidOperationException(result.ErrorMessage);
             }
 
-            return result.Data.ToList();
+            return result.Data.FirstOrDefault();
         }
 
         public async Task<bool> TryStartAsync(
@@ -319,6 +371,11 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             if (string.Equals(job.Status, "retry_pending", StringComparison.OrdinalIgnoreCase))
             {
                 return await TryStartWithExpectedStatusAsync(job, defaultDbAlias, usuario, "retry_pending");
+            }
+
+            if (!string.Equals(job.Status, "queued", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
             }
 
             return await TryStartWithExpectedStatusAsync(job, defaultDbAlias, usuario, "queued");
@@ -349,11 +406,11 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             options.ReglasValidacionCampo = new Dictionary<string, object>
             {
                 ["status"] = string.IsNullOrWhiteSpace(job.Status) ? "ready" : job.Status,
-                ["mean_confidence"] = (object?)job.MeanConfidence ?? DBNull.Value,
-                ["text_length"] = (object?)job.TextLength ?? DBNull.Value,
-                ["page_count"] = (object?)job.PageCount ?? DBNull.Value,
-                ["error_code"] = DBNull.Value,
-                ["error_message"] = DBNull.Value,
+                ["mean_confidence"] = job.MeanConfidence,
+                ["text_length"] = job.TextLength,
+                ["page_count"] = job.PageCount,
+                ["error_code"] = null!,
+                ["error_message"] = null!,
                 ["finished_at"] = job.FinishedAt ?? DateTime.UtcNow,
                 ["updated_at"] = DateTime.UtcNow
             };
@@ -516,40 +573,38 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
                 throw new ArgumentNullException(nameof(job));
             }
 
+            var fields = new List<CampoParameterRegla>
+            {
+                Field("operation_id"),
+                Field("stable_source_id"),
+                Field("input_file_path"),
+                Field("provider"),
+                Field("status"),
+                Field("attempt_count"),
+                Field("created_at")
+            };
+            var values = new Dictionary<string, object>
+            {
+                ["operation_id"] = job.OperationId,
+                ["stable_source_id"] = job.StableSourceId,
+                ["input_file_path"] = job.InputFilePath,
+                ["provider"] = job.Provider,
+                ["status"] = string.IsNullOrWhiteSpace(job.Status) ? defaultStatus : job.Status,
+                ["attempt_count"] = job.AttemptCount,
+                ["created_at"] = job.CreatedAt == default ? DateTime.UtcNow : job.CreatedAt
+            };
+            AddOptional(fields, values, "input_file_hash", job.InputFileHash);
+            AddOptional(fields, values, "input_file_size_bytes", job.InputFileSizeBytes);
+            AddOptional(fields, values, "profile_config_id", job.ProfileConfigId);
+            AddOptional(fields, values, "page_count", job.PageCount);
+            AddOptional(fields, values, "selected_config_json", job.SelectedConfigJson);
+
             var options = new QueryOptions
             {
                 TableName = "ra_ocr_job",
                 DefaultAlias = defaultDbAlias,
-                CampoParameterRegla =
-                [
-                    Field("operation_id"),
-                    Field("stable_source_id"),
-                    Field("input_file_path"),
-                    Field("input_file_hash"),
-                    Field("input_file_size_bytes"),
-                    Field("profile_config_id"),
-                    Field("provider"),
-                    Field("status"),
-                    Field("page_count"),
-                    Field("attempt_count"),
-                    Field("selected_config_json"),
-                    Field("created_at")
-                ],
-                ReglasValidacionCampo = new Dictionary<string, object>
-                {
-                    ["operation_id"] = job.OperationId,
-                    ["stable_source_id"] = job.StableSourceId,
-                    ["input_file_path"] = job.InputFilePath,
-                    ["input_file_hash"] = (object?)job.InputFileHash ?? DBNull.Value,
-                    ["input_file_size_bytes"] = (object?)job.InputFileSizeBytes ?? DBNull.Value,
-                    ["profile_config_id"] = (object?)job.ProfileConfigId ?? DBNull.Value,
-                    ["provider"] = job.Provider,
-                    ["status"] = string.IsNullOrWhiteSpace(job.Status) ? defaultStatus : job.Status,
-                    ["page_count"] = (object?)job.PageCount ?? DBNull.Value,
-                    ["attempt_count"] = job.AttemptCount,
-                    ["selected_config_json"] = (object?)job.SelectedConfigJson ?? DBNull.Value,
-                    ["created_at"] = job.CreatedAt == default ? DateTime.UtcNow : job.CreatedAt
-                }
+                CampoParameterRegla = fields,
+                ReglasValidacionCampo = values
             };
 
             var result = await _engine.InsertDynamicWithValidationAsync(options, usuario, returnKey: true, keyName: "id");
@@ -598,6 +653,12 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
                 return false;
             }
 
+            var current = await GetByIdAsync(ocrJobId, defaultDbAlias);
+            if (current == null || !string.Equals(current.Status, expectedStatus, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
             var options = BuildUpdateOptions(defaultDbAlias, ocrJobId, expectedStatus);
             options.CampoParameterRegla =
             [
@@ -624,6 +685,12 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             string usuario,
             string expectedStatus)
         {
+            var current = await GetByIdAsync(ocrJobId, defaultDbAlias);
+            if (current == null || !string.Equals(current.Status, expectedStatus, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
             var options = BuildUpdateOptions(defaultDbAlias, ocrJobId, expectedStatus);
             options.CampoParameterRegla =
             [
@@ -688,6 +755,22 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             };
         }
 
+        private static QueryOptions BuildPendingJobQuery(
+            string defaultDbAlias,
+            string status,
+            int limit)
+        {
+            var query = BuildJobQuery(defaultDbAlias);
+            query.Filters["status"] = status;
+            query.OrderByFields =
+            [
+                new OrderByField { Column = "created_at", Direction = "ASC" },
+                new OrderByField { Column = "id", Direction = "ASC" }
+            ];
+            query.Limit = Math.Max(1, limit);
+            return query;
+        }
+
         private static QueryOptions BuildUpdateOptions(
             string defaultDbAlias,
             long ocrJobId,
@@ -704,10 +787,24 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
                 DefaultAlias = defaultDbAlias,
                 Filters = new Dictionary<string, object>
                 {
-                    ["id"] = ocrJobId,
-                    ["status"] = expectedStatus
+                    ["id"] = ocrJobId
                 }
             };
+        }
+
+        private static void AddOptional(
+            ICollection<CampoParameterRegla> fields,
+            IDictionary<string, object> values,
+            string name,
+            object? value)
+        {
+            if (value == null)
+            {
+                return;
+            }
+
+            fields.Add(Field(name));
+            values[name] = value;
         }
 
         private static void AddFilter(QueryOptions query, string column, string? value)
@@ -763,32 +860,37 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
                 throw new ArgumentNullException(nameof(artifact));
             }
 
+            var fields = new List<CampoParameterRegla>
+            {
+                Field("ocr_job_id"),
+                Field("artifact_type"),
+                Field("artifact_path"),
+                Field("retention_policy"),
+                Field("created_at")
+            };
+
+            var values = new Dictionary<string, object>
+            {
+                ["ocr_job_id"] = artifact.OcrJobId,
+                ["artifact_type"] = artifact.ArtifactType,
+                ["artifact_path"] = artifact.ArtifactPath,
+                ["retention_policy"] = artifact.RetentionPolicy,
+                ["created_at"] = artifact.CreatedAt == default ? DateTime.UtcNow : artifact.CreatedAt
+            };
+
+            AddOptional(fields, values, "artifact_hash", artifact.ArtifactHash);
+            AddOptional(fields, values, "storage_provider", artifact.StorageProvider);
+            AddOptional(fields, values, "storage_root_key", artifact.StorageRootKey);
+            AddOptional(fields, values, "relative_path", artifact.RelativePath);
+            AddOptional(fields, values, "size_bytes", artifact.SizeBytes);
+            AddOptional(fields, values, "mime_type", artifact.MimeType);
+
             var options = new QueryOptions
             {
                 TableName = "ra_ocr_artifact",
                 DefaultAlias = defaultDbAlias,
-                CampoParameterRegla =
-                [
-                    Field("ocr_job_id"),
-                    Field("artifact_type"),
-                    Field("artifact_path"),
-                    Field("artifact_hash"),
-                    Field("size_bytes"),
-                    Field("mime_type"),
-                    Field("retention_policy"),
-                    Field("created_at")
-                ],
-                ReglasValidacionCampo = new Dictionary<string, object>
-                {
-                    ["ocr_job_id"] = artifact.OcrJobId,
-                    ["artifact_type"] = artifact.ArtifactType,
-                    ["artifact_path"] = artifact.ArtifactPath,
-                    ["artifact_hash"] = (object?)artifact.ArtifactHash ?? DBNull.Value,
-                    ["size_bytes"] = (object?)artifact.SizeBytes ?? DBNull.Value,
-                    ["mime_type"] = (object?)artifact.MimeType ?? DBNull.Value,
-                    ["retention_policy"] = artifact.RetentionPolicy,
-                    ["created_at"] = artifact.CreatedAt == default ? DateTime.UtcNow : artifact.CreatedAt
-                }
+                CampoParameterRegla = fields,
+                ReglasValidacionCampo = values
             };
 
             var result = await _engine.InsertDynamicWithValidationAsync(options, usuario, returnKey: true, keyName: "id");
@@ -824,6 +926,9 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
                     "ocr_job_id AS OcrJobId",
                     "artifact_type AS ArtifactType",
                     "artifact_path AS ArtifactPath",
+                    "storage_provider AS StorageProvider",
+                    "storage_root_key AS StorageRootKey",
+                    "relative_path AS RelativePath",
                     "artifact_hash AS ArtifactHash",
                     "size_bytes AS SizeBytes",
                     "mime_type AS MimeType",
@@ -848,6 +953,169 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             }
 
             return result.Data.ToList();
+        }
+
+        private static void AddOptional(
+            ICollection<CampoParameterRegla> fields,
+            IDictionary<string, object> values,
+            string name,
+            object? value)
+        {
+            if (value == null)
+            {
+                return;
+            }
+
+            fields.Add(Field(name));
+            values[name] = value;
+        }
+
+        private static CampoParameterRegla Field(string name)
+        {
+            return new CampoParameterRegla
+            {
+                Nombre = name,
+                CampoTipo = new CampoTipo { Tipo = "object" }
+            };
+        }
+    }
+
+    public sealed class OcrTextChunkRepository : IOcrTextChunkRepository
+    {
+        private readonly IDapperCrudEngine _engine;
+
+        public OcrTextChunkRepository(IDapperCrudEngine engine)
+        {
+            _engine = engine;
+        }
+
+        public async Task<IReadOnlyList<long>> CreateManyAsync(
+            IReadOnlyList<OcrTextChunk> chunks,
+            string defaultDbAlias,
+            string usuario)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            if (chunks == null || chunks.Count == 0)
+            {
+                return Array.Empty<long>();
+            }
+
+            var ids = new List<long>(chunks.Count);
+            foreach (var chunk in chunks)
+            {
+                var fields = new List<CampoParameterRegla>
+                {
+                    Field("ocr_job_id"),
+                    Field("artifact_id"),
+                    Field("chunk_index"),
+                    Field("chunk_text"),
+                    Field("created_at")
+                };
+
+                var values = new Dictionary<string, object>
+                {
+                    ["ocr_job_id"] = chunk.OcrJobId,
+                    ["artifact_id"] = chunk.ArtifactId,
+                    ["chunk_index"] = chunk.ChunkIndex,
+                    ["chunk_text"] = chunk.ChunkText,
+                    ["created_at"] = chunk.CreatedAt == default ? DateTime.UtcNow : chunk.CreatedAt
+                };
+
+                AddOptional(fields, values, "chunk_hash", chunk.ChunkHash);
+                AddOptional(fields, values, "char_start", chunk.CharStart);
+                AddOptional(fields, values, "char_end", chunk.CharEnd);
+                AddOptional(fields, values, "token_count", chunk.TokenCount);
+                AddOptional(fields, values, "page_number", chunk.PageNumber);
+
+                var options = new QueryOptions
+                {
+                    TableName = "ra_ocr_text_chunk",
+                    DefaultAlias = defaultDbAlias,
+                    CampoParameterRegla = fields,
+                    ReglasValidacionCampo = values
+                };
+
+                var result = await _engine.InsertDynamicWithValidationAsync(options, usuario, returnKey: true, keyName: "id");
+                if (!result.Success)
+                {
+                    throw new InvalidOperationException(result.ErrorMessage);
+                }
+
+                ids.Add(result.Data.FirstOrDefault());
+            }
+
+            return ids;
+        }
+
+        public async Task<IReadOnlyList<OcrTextChunk>> ListByOcrJobAsync(
+            long ocrJobId,
+            string defaultDbAlias)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            if (ocrJobId <= 0)
+            {
+                return Array.Empty<OcrTextChunk>();
+            }
+
+            var query = new QueryOptions
+            {
+                TableName = "ra_ocr_text_chunk",
+                DefaultAlias = defaultDbAlias,
+                Columns =
+                [
+                    "id AS Id",
+                    "ocr_job_id AS OcrJobId",
+                    "artifact_id AS ArtifactId",
+                    "chunk_index AS ChunkIndex",
+                    "chunk_text AS ChunkText",
+                    "chunk_hash AS ChunkHash",
+                    "char_start AS CharStart",
+                    "char_end AS CharEnd",
+                    "token_count AS TokenCount",
+                    "page_number AS PageNumber",
+                    "created_at AS CreatedAt"
+                ],
+                Filters = new Dictionary<string, object>
+                {
+                    ["ocr_job_id"] = ocrJobId
+                },
+                OrderByFields =
+                [
+                    new OrderByField { Column = "chunk_index", Direction = "ASC" },
+                    new OrderByField { Column = "id", Direction = "ASC" }
+                ]
+            };
+
+            var result = await _engine.GetAllAsync<OcrTextChunk>(query);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            return result.Data.ToList();
+        }
+
+        private static void AddOptional(
+            ICollection<CampoParameterRegla> fields,
+            IDictionary<string, object> values,
+            string name,
+            object? value)
+        {
+            if (value == null)
+            {
+                return;
+            }
+
+            fields.Add(Field(name));
+            values[name] = value;
         }
 
         private static CampoParameterRegla Field(string name)
