@@ -22,6 +22,54 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             OcrJob job,
             string defaultDbAlias,
             string usuario);
+
+        Task<long> CreateQueuedJobAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<IReadOnlyList<OcrJob>> ListPendingAsync(
+            string defaultDbAlias,
+            int maxBatchSize);
+
+        Task<bool> TryStartAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<bool> CompleteAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<bool> FailAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<bool> ScheduleRetryAsync(
+            long ocrJobId,
+            string reason,
+            bool forceRetryReady,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<bool> CancelAsync(
+            long ocrJobId,
+            string reason,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<IReadOnlyList<OcrJob>> QueryOperationalAsync(
+            string defaultDbAlias,
+            DateTime? dateFrom,
+            DateTime? dateTo,
+            string? status,
+            string? provider,
+            string? profileKey,
+            string? errorCode,
+            string? operationId,
+            string? stableSourceId);
     }
 
     public interface IOcrArtifactRepository
@@ -215,6 +263,249 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             string defaultDbAlias,
             string usuario)
         {
+            return await CreateJobAsync(job, defaultDbAlias, usuario, "prepared");
+        }
+
+        public async Task<long> CreateQueuedJobAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario)
+        {
+            return await CreateJobAsync(job, defaultDbAlias, usuario, "queued");
+        }
+
+        public async Task<IReadOnlyList<OcrJob>> ListPendingAsync(
+            string defaultDbAlias,
+            int maxBatchSize)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var query = BuildJobQuery(defaultDbAlias);
+            query.MultiValueFilters["status"] = new List<object> { "queued", "retry_pending" };
+            query.OrderByFields =
+            [
+                new OrderByField { Column = "created_at", Direction = "ASC" },
+                new OrderByField { Column = "id", Direction = "ASC" }
+            ];
+            query.Limit = Math.Max(1, maxBatchSize);
+
+            var result = await _engine.GetAllAsync<OcrJob>(query);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            return result.Data.ToList();
+        }
+
+        public async Task<bool> TryStartAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario)
+        {
+            if (job == null)
+            {
+                throw new ArgumentNullException(nameof(job));
+            }
+
+            if (job.Id <= 0)
+            {
+                return false;
+            }
+
+            if (string.Equals(job.Status, "retry_pending", StringComparison.OrdinalIgnoreCase))
+            {
+                return await TryStartWithExpectedStatusAsync(job, defaultDbAlias, usuario, "retry_pending");
+            }
+
+            return await TryStartWithExpectedStatusAsync(job, defaultDbAlias, usuario, "queued");
+        }
+
+        public async Task<bool> CompleteAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario)
+        {
+            if (job == null)
+            {
+                throw new ArgumentNullException(nameof(job));
+            }
+
+            var options = BuildUpdateOptions(defaultDbAlias, job.Id, "processing");
+            options.CampoParameterRegla =
+            [
+                Field("status"),
+                Field("mean_confidence"),
+                Field("text_length"),
+                Field("page_count"),
+                Field("error_code"),
+                Field("error_message"),
+                Field("finished_at"),
+                Field("updated_at")
+            ];
+            options.ReglasValidacionCampo = new Dictionary<string, object>
+            {
+                ["status"] = string.IsNullOrWhiteSpace(job.Status) ? "ready" : job.Status,
+                ["mean_confidence"] = (object?)job.MeanConfidence ?? DBNull.Value,
+                ["text_length"] = (object?)job.TextLength ?? DBNull.Value,
+                ["page_count"] = (object?)job.PageCount ?? DBNull.Value,
+                ["error_code"] = DBNull.Value,
+                ["error_message"] = DBNull.Value,
+                ["finished_at"] = job.FinishedAt ?? DateTime.UtcNow,
+                ["updated_at"] = DateTime.UtcNow
+            };
+
+            return await ExecuteUpdateAsync(options, usuario);
+        }
+
+        public async Task<bool> FailAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario)
+        {
+            if (job == null)
+            {
+                throw new ArgumentNullException(nameof(job));
+            }
+
+            var options = BuildUpdateOptions(defaultDbAlias, job.Id, "processing");
+            options.CampoParameterRegla =
+            [
+                Field("status"),
+                Field("error_code"),
+                Field("error_message"),
+                Field("finished_at"),
+                Field("updated_at")
+            ];
+            options.ReglasValidacionCampo = new Dictionary<string, object>
+            {
+                ["status"] = string.IsNullOrWhiteSpace(job.Status) ? "failed" : job.Status,
+                ["error_code"] = string.IsNullOrWhiteSpace(job.ErrorCode) ? "OCR_WORKER_FAILED" : job.ErrorCode,
+                ["error_message"] = (object?)TrimError(job.ErrorMessage) ?? DBNull.Value,
+                ["finished_at"] = job.FinishedAt ?? DateTime.UtcNow,
+                ["updated_at"] = DateTime.UtcNow
+            };
+
+            return await ExecuteUpdateAsync(options, usuario);
+        }
+
+        public async Task<bool> ScheduleRetryAsync(
+            long ocrJobId,
+            string reason,
+            bool forceRetryReady,
+            string defaultDbAlias,
+            string usuario)
+        {
+            if (await TransitionFinalToRetryAsync(ocrJobId, reason, defaultDbAlias, usuario, "failed"))
+            {
+                return true;
+            }
+
+            if (await TransitionFinalToRetryAsync(ocrJobId, reason, defaultDbAlias, usuario, "low_quality"))
+            {
+                return true;
+            }
+
+            return forceRetryReady
+                && await TransitionFinalToRetryAsync(ocrJobId, reason, defaultDbAlias, usuario, "ready");
+        }
+
+        public async Task<bool> CancelAsync(
+            long ocrJobId,
+            string reason,
+            string defaultDbAlias,
+            string usuario)
+        {
+            if (ocrJobId <= 0)
+            {
+                return false;
+            }
+
+            if (await TryCancelFromStatusAsync(ocrJobId, reason, defaultDbAlias, usuario, "queued"))
+            {
+                return true;
+            }
+
+            return await TryCancelFromStatusAsync(ocrJobId, reason, defaultDbAlias, usuario, "retry_pending");
+        }
+
+        public async Task<IReadOnlyList<OcrJob>> QueryOperationalAsync(
+            string defaultDbAlias,
+            DateTime? dateFrom,
+            DateTime? dateTo,
+            string? status,
+            string? provider,
+            string? profileKey,
+            string? errorCode,
+            string? operationId,
+            string? stableSourceId)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var query = BuildJobQuery(defaultDbAlias);
+            AddFilter(query, "status", status);
+            AddFilter(query, "provider", provider);
+            AddFilter(query, "error_code", errorCode);
+            AddFilter(query, "operation_id", operationId);
+            AddFilter(query, "stable_source_id", stableSourceId);
+
+            if (!string.IsNullOrWhiteSpace(profileKey))
+            {
+                query.AdvancedFilters.Add(new AdvancedFilterCondition
+                {
+                    Column = "selected_config_json",
+                    Operators = "LIKE",
+                    Value = $"%\"ProfileKey\":\"{profileKey.Trim()}\"%"
+                });
+            }
+
+            if (dateFrom.HasValue)
+            {
+                query.AdvancedFilters.Add(new AdvancedFilterCondition
+                {
+                    Column = "created_at",
+                    Operators = ">=",
+                    Value = dateFrom.Value
+                });
+            }
+
+            if (dateTo.HasValue)
+            {
+                query.AdvancedFilters.Add(new AdvancedFilterCondition
+                {
+                    Column = "created_at",
+                    Operators = "<=",
+                    Value = dateTo.Value
+                });
+            }
+
+            query.OrderByFields =
+            [
+                new OrderByField { Column = "created_at", Direction = "DESC" },
+                new OrderByField { Column = "id", Direction = "DESC" }
+            ];
+
+            var result = await _engine.GetAllAsync<OcrJob>(query);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            return result.Data.ToList();
+        }
+
+        private async Task<long> CreateJobAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario,
+            string defaultStatus)
+        {
             if (string.IsNullOrWhiteSpace(defaultDbAlias))
             {
                 throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
@@ -253,7 +544,7 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
                     ["input_file_size_bytes"] = (object?)job.InputFileSizeBytes ?? DBNull.Value,
                     ["profile_config_id"] = (object?)job.ProfileConfigId ?? DBNull.Value,
                     ["provider"] = job.Provider,
-                    ["status"] = string.IsNullOrWhiteSpace(job.Status) ? "prepared" : job.Status,
+                    ["status"] = string.IsNullOrWhiteSpace(job.Status) ? defaultStatus : job.Status,
                     ["page_count"] = (object?)job.PageCount ?? DBNull.Value,
                     ["attempt_count"] = job.AttemptCount,
                     ["selected_config_json"] = (object?)job.SelectedConfigJson ?? DBNull.Value,
@@ -268,6 +559,174 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             }
 
             return result.Data.FirstOrDefault();
+        }
+
+        private async Task<bool> TryStartWithExpectedStatusAsync(
+            OcrJob job,
+            string defaultDbAlias,
+            string usuario,
+            string expectedStatus)
+        {
+            var options = BuildUpdateOptions(defaultDbAlias, job.Id, expectedStatus);
+            options.CampoParameterRegla =
+            [
+                Field("status"),
+                Field("started_at"),
+                Field("attempt_count"),
+                Field("updated_at")
+            ];
+            options.ReglasValidacionCampo = new Dictionary<string, object>
+            {
+                ["status"] = "processing",
+                ["started_at"] = DateTime.UtcNow,
+                ["attempt_count"] = job.AttemptCount + 1,
+                ["updated_at"] = DateTime.UtcNow
+            };
+
+            return await ExecuteUpdateAsync(options, usuario);
+        }
+
+        private async Task<bool> TransitionFinalToRetryAsync(
+            long ocrJobId,
+            string reason,
+            string defaultDbAlias,
+            string usuario,
+            string expectedStatus)
+        {
+            if (ocrJobId <= 0)
+            {
+                return false;
+            }
+
+            var options = BuildUpdateOptions(defaultDbAlias, ocrJobId, expectedStatus);
+            options.CampoParameterRegla =
+            [
+                Field("status"),
+                Field("error_code"),
+                Field("error_message"),
+                Field("updated_at")
+            ];
+            options.ReglasValidacionCampo = new Dictionary<string, object>
+            {
+                ["status"] = "retry_pending",
+                ["error_code"] = "OCR_RETRY_REQUESTED",
+                ["error_message"] = TrimError(reason) ?? "Retry solicitado.",
+                ["updated_at"] = DateTime.UtcNow
+            };
+
+            return await ExecuteUpdateAsync(options, usuario);
+        }
+
+        private async Task<bool> TryCancelFromStatusAsync(
+            long ocrJobId,
+            string reason,
+            string defaultDbAlias,
+            string usuario,
+            string expectedStatus)
+        {
+            var options = BuildUpdateOptions(defaultDbAlias, ocrJobId, expectedStatus);
+            options.CampoParameterRegla =
+            [
+                Field("status"),
+                Field("error_code"),
+                Field("error_message"),
+                Field("finished_at"),
+                Field("updated_at")
+            ];
+            options.ReglasValidacionCampo = new Dictionary<string, object>
+            {
+                ["status"] = "cancelled",
+                ["error_code"] = "OCR_JOB_CANCELLED",
+                ["error_message"] = TrimError(reason) ?? "Job OCR cancelado.",
+                ["finished_at"] = DateTime.UtcNow,
+                ["updated_at"] = DateTime.UtcNow
+            };
+
+            return await ExecuteUpdateAsync(options, usuario);
+        }
+
+        private async Task<bool> ExecuteUpdateAsync(QueryOptions options, string usuario)
+        {
+            var result = await _engine.UpdateDynamicWithValidationAsync(options, usuario);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            return result.TotalRecords > 0 && result.Data.FirstOrDefault();
+        }
+
+        private static QueryOptions BuildJobQuery(string defaultDbAlias)
+        {
+            return new QueryOptions
+            {
+                TableName = "ra_ocr_job",
+                DefaultAlias = defaultDbAlias,
+                Columns =
+                [
+                    "id AS Id",
+                    "operation_id AS OperationId",
+                    "stable_source_id AS StableSourceId",
+                    "input_file_path AS InputFilePath",
+                    "input_file_hash AS InputFileHash",
+                    "input_file_size_bytes AS InputFileSizeBytes",
+                    "profile_config_id AS ProfileConfigId",
+                    "provider AS Provider",
+                    "status AS Status",
+                    "mean_confidence AS MeanConfidence",
+                    "text_length AS TextLength",
+                    "page_count AS PageCount",
+                    "attempt_count AS AttemptCount",
+                    "error_code AS ErrorCode",
+                    "error_message AS ErrorMessage",
+                    "selected_config_json AS SelectedConfigJson",
+                    "started_at AS StartedAt",
+                    "finished_at AS FinishedAt",
+                    "created_at AS CreatedAt",
+                    "updated_at AS UpdatedAt"
+                ]
+            };
+        }
+
+        private static QueryOptions BuildUpdateOptions(
+            string defaultDbAlias,
+            long ocrJobId,
+            string expectedStatus)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            return new QueryOptions
+            {
+                TableName = "ra_ocr_job",
+                DefaultAlias = defaultDbAlias,
+                Filters = new Dictionary<string, object>
+                {
+                    ["id"] = ocrJobId,
+                    ["status"] = expectedStatus
+                }
+            };
+        }
+
+        private static void AddFilter(QueryOptions query, string column, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                query.Filters[column] = value.Trim();
+            }
+        }
+
+        private static string? TrimError(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            var trimmed = value.Trim();
+            return trimmed.Length <= 512 ? trimmed : trimmed[..512];
         }
 
         private static CampoParameterRegla Field(string name)
