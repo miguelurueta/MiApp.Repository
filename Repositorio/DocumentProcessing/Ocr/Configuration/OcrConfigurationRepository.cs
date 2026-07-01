@@ -97,6 +97,16 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
         Task<IReadOnlyList<OcrTextChunk>> ListByOcrJobAsync(
             long ocrJobId,
             string defaultDbAlias);
+
+        Task<int> CountByOcrJobAsync(
+            long ocrJobId,
+            string defaultDbAlias);
+
+        Task<IReadOnlyList<OcrTextChunk>> ListPageByOcrJobAsync(
+            long ocrJobId,
+            int page,
+            int pageSize,
+            string defaultDbAlias);
     }
 
     public sealed class OcrConfigurationRepository : IOcrConfigurationRepository
@@ -1101,6 +1111,108 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Ocr.Configuration
             }
 
             return result.Data.ToList();
+        }
+
+        public async Task<int> CountByOcrJobAsync(
+            long ocrJobId,
+            string defaultDbAlias)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            if (ocrJobId <= 0)
+            {
+                return 0;
+            }
+
+            var query = new QueryOptions
+            {
+                TableName = "ra_ocr_text_chunk",
+                DefaultAlias = defaultDbAlias,
+                RawSelect = "COUNT(1) AS TotalRecords",
+                Filters = new Dictionary<string, object>
+                {
+                    ["ocr_job_id"] = ocrJobId
+                }
+            };
+
+            var result = await _engine.GetAllAsync<OcrTextChunkCountRow>(query);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            return result.Data.FirstOrDefault()?.TotalRecords ?? 0;
+        }
+
+        public async Task<IReadOnlyList<OcrTextChunk>> ListPageByOcrJobAsync(
+            long ocrJobId,
+            int page,
+            int pageSize,
+            string defaultDbAlias)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            if (ocrJobId <= 0)
+            {
+                return Array.Empty<OcrTextChunk>();
+            }
+
+            var safePage = Math.Max(1, page);
+            var safePageSize = Math.Max(1, pageSize);
+            var query = BuildChunkQuery(defaultDbAlias, ocrJobId);
+            query.Limit = safePageSize;
+            query.Offset = (safePage - 1) * safePageSize;
+
+            var result = await _engine.GetAllAsync<OcrTextChunk>(query);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            return result.Data.ToList();
+        }
+
+        private static QueryOptions BuildChunkQuery(string defaultDbAlias, long ocrJobId)
+        {
+            return new QueryOptions
+            {
+                TableName = "ra_ocr_text_chunk",
+                DefaultAlias = defaultDbAlias,
+                Columns =
+                [
+                    "id AS Id",
+                    "ocr_job_id AS OcrJobId",
+                    "artifact_id AS ArtifactId",
+                    "chunk_index AS ChunkIndex",
+                    "chunk_text AS ChunkText",
+                    "chunk_hash AS ChunkHash",
+                    "char_start AS CharStart",
+                    "char_end AS CharEnd",
+                    "token_count AS TokenCount",
+                    "page_number AS PageNumber",
+                    "created_at AS CreatedAt"
+                ],
+                Filters = new Dictionary<string, object>
+                {
+                    ["ocr_job_id"] = ocrJobId
+                },
+                OrderByFields =
+                [
+                    new OrderByField { Column = "chunk_index", Direction = "ASC" },
+                    new OrderByField { Column = "id", Direction = "ASC" }
+                ]
+            };
+        }
+
+        private sealed class OcrTextChunkCountRow
+        {
+            public int TotalRecords { get; set; }
         }
 
         private static void AddOptional(
