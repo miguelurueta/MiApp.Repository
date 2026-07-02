@@ -1063,7 +1063,7 @@ namespace MiApp.Repository.DataAccess
 
                 // Construcción de cláusulas SET y WHERE
                 var setClause = string.Join(",", _Option.ReglasValidacionCampo.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
-                var whereClauseFinal = string.Join(" AND ", _Option.Filters.Keys.Select(k => $"{Sanitize(k)}=@{k}"));
+                var whereClauseFinal = string.Join(" AND ", _Option.Filters.Keys.Select(k => $"{Sanitize(k)}=@filter_{k}"));
                 sql = $"UPDATE {Sanitize(_Option.TableName)} SET {setClause} WHERE {whereClauseFinal}";
 
                 // Combina parámetros: campos de validación + filtros
@@ -1074,7 +1074,7 @@ namespace MiApp.Repository.DataAccess
 
                 foreach (var kvp in _Option.Filters)
                 {
-                    _parametros.Add(kvp.Key, kvp.Value);
+                    _parametros.Add($"filter_{kvp.Key}", kvp.Value);
                 }
 
                 stopwatch.Start();
