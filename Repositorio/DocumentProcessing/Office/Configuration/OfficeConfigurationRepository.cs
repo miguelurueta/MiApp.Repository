@@ -50,6 +50,29 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Office.Configuration
             OfficeJob job,
             string defaultDbAlias,
             string usuario);
+
+        Task<bool> ScheduleRetryAsync(
+            long officeJobId,
+            string reason,
+            bool forceRetryReady,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<bool> CancelAsync(
+            long officeJobId,
+            string reason,
+            string defaultDbAlias,
+            string usuario);
+
+        Task<IReadOnlyList<OfficeJob>> QueryOperationalAsync(
+            string defaultDbAlias,
+            DateTime? dateFrom = null,
+            DateTime? dateTo = null,
+            string? status = null,
+            string? provider = null,
+            string? errorCode = null,
+            string? operationId = null,
+            string? stableSourceId = null);
     }
 
     public interface IOfficeArtifactRepository
@@ -409,6 +432,131 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Office.Configuration
             return ExecuteUpdateAsync(options, usuario);
         }
 
+        public async Task<bool> ScheduleRetryAsync(
+            long officeJobId,
+            string reason,
+            bool forceRetryReady,
+            string defaultDbAlias,
+            string usuario)
+        {
+            if (officeJobId <= 0 || string.IsNullOrWhiteSpace(reason))
+            {
+                return false;
+            }
+
+            var job = await GetByIdAsync(officeJobId, defaultDbAlias);
+            if (job == null)
+            {
+                return false;
+            }
+
+            var canRetry = string.Equals(job.Status, "failed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(job.Status, "converter_unavailable", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(job.Status, "conversion_failed", StringComparison.OrdinalIgnoreCase)
+                || (forceRetryReady && string.Equals(job.Status, "ready", StringComparison.OrdinalIgnoreCase));
+
+            if (!canRetry)
+            {
+                return false;
+            }
+
+            var options = BuildUpdateOptions(defaultDbAlias, officeJobId, job.Status);
+            options.CampoParameterRegla =
+            [
+                Field("status"),
+                Field("error_code"),
+                Field("error_message"),
+                Field("updated_at")
+            ];
+            options.ReglasValidacionCampo = new Dictionary<string, object>
+            {
+                ["status"] = "retry_pending",
+                ["error_code"] = "OFFICE_RETRY_SCHEDULED",
+                ["error_message"] = TrimError(reason) ?? "Retry Office programado.",
+                ["updated_at"] = DateTime.UtcNow
+            };
+
+            return await ExecuteUpdateAsync(options, usuario);
+        }
+
+        public async Task<bool> CancelAsync(
+            long officeJobId,
+            string reason,
+            string defaultDbAlias,
+            string usuario)
+        {
+            if (officeJobId <= 0 || string.IsNullOrWhiteSpace(reason))
+            {
+                return false;
+            }
+
+            var job = await GetByIdAsync(officeJobId, defaultDbAlias);
+            if (job == null || !IsPendingStatus(job.Status))
+            {
+                return false;
+            }
+
+            var options = BuildUpdateOptions(defaultDbAlias, officeJobId, job.Status);
+            options.CampoParameterRegla =
+            [
+                Field("status"),
+                Field("error_code"),
+                Field("error_message"),
+                Field("finished_at"),
+                Field("updated_at")
+            ];
+            options.ReglasValidacionCampo = new Dictionary<string, object>
+            {
+                ["status"] = "cancelled",
+                ["error_code"] = "OFFICE_JOB_CANCELLED",
+                ["error_message"] = TrimError(reason) ?? "Job Office cancelado.",
+                ["finished_at"] = DateTime.UtcNow,
+                ["updated_at"] = DateTime.UtcNow
+            };
+
+            return await ExecuteUpdateAsync(options, usuario);
+        }
+
+        public async Task<IReadOnlyList<OfficeJob>> QueryOperationalAsync(
+            string defaultDbAlias,
+            DateTime? dateFrom = null,
+            DateTime? dateTo = null,
+            string? status = null,
+            string? provider = null,
+            string? errorCode = null,
+            string? operationId = null,
+            string? stableSourceId = null)
+        {
+            if (string.IsNullOrWhiteSpace(defaultDbAlias))
+            {
+                throw new ArgumentException("DefaultDbAlias requerido", nameof(defaultDbAlias));
+            }
+
+            var query = BuildJobQuery(defaultDbAlias);
+            query.OrderByFields =
+            [
+                new OrderByField { Column = "created_at", Direction = "DESC" },
+                new OrderByField { Column = "id", Direction = "DESC" }
+            ];
+
+            AddFilter(query, "status", status);
+            AddFilter(query, "provider", provider);
+            AddFilter(query, "error_code", errorCode);
+            AddFilter(query, "operation_id", operationId);
+            AddFilter(query, "stable_source_id", stableSourceId);
+
+            var result = await _engine.GetAllAsync<OfficeJob>(query);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(result.ErrorMessage);
+            }
+
+            return result.Data
+                .Where(job => !dateFrom.HasValue || job.CreatedAt >= dateFrom.Value)
+                .Where(job => !dateTo.HasValue || job.CreatedAt <= dateTo.Value)
+                .ToList();
+        }
+
         private async Task<long> CreateJobAsync(
             OfficeJob job,
             string defaultDbAlias,
@@ -535,6 +683,14 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Office.Configuration
         {
             return string.Equals(status, "queued", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(status, "retry_pending", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void AddFilter(QueryOptions query, string field, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                query.Filters[field] = value.Trim();
+            }
         }
     }
 
