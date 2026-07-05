@@ -75,6 +75,14 @@ namespace MiApp.Repository.DataAccess
                     }
                 }
 
+                if (_Option.RawParameters != null)
+                {
+                    foreach (var kvp in _Option.RawParameters)
+                    {
+                        dynamicParams.Add(kvp.Key, kvp.Value);
+                    }
+                }
+
                 result.SqlGeneral = ConstruirSqlConParametros(RetBuild.Sql, dynamicParams);
                 stopwatch.Start();
                 result.Data = [.. await conn.QueryAsync<T>(RetBuild.Sql, dynamicParams)];
@@ -252,6 +260,14 @@ namespace MiApp.Repository.DataAccess
                 if (_Option.Filters != null)
                 {
                     foreach (var kvp in _Option.Filters)
+                    {
+                        dynamicParams.Add(kvp.Key, kvp.Value);
+                    }
+                }
+
+                if (_Option.RawParameters != null)
+                {
+                    foreach (var kvp in _Option.RawParameters)
                     {
                         dynamicParams.Add(kvp.Key, kvp.Value);
                     }
@@ -1702,6 +1718,7 @@ namespace MiApp.Repository.DataAccess
         public List<FilterGroup> FilterGroups { get; set; } = new List<FilterGroup>();
         public Dictionary<string, List<object>> MultiValueFilters { get; set; } = new Dictionary<string, List<object>>();
         public List<string> RawConditions { get; set; } = new List<string>();
+        public Dictionary<string, object> RawParameters { get; set; } = new Dictionary<string, object>();
         public bool EnableAudit { get; set; } = false;
         public List<OrderByField> OrderByFields { get; set; } = new List<OrderByField>();
         public List<CampoParameterRegla> CampoParameterRegla { get; set; } = new List<CampoParameterRegla>();
