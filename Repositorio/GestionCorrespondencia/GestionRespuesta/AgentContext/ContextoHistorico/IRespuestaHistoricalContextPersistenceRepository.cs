@@ -18,6 +18,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
     {
         Task<AppResponses<int>> InsertAsync(RespuestaHistoricalDocumentIndexRecord record, string defaultDbAlias, string requestId);
         Task<AppResponses<int>> InsertFragmentAsync(RespuestaHistoricalDocumentFragmentRecord record, string defaultDbAlias, string requestId);
+        Task<AppResponses<bool>> ExistsFragmentHashAsync(string fragmentHash, string defaultDbAlias, string requestId);
         Task<AppResponses<int>> DeleteFragmentsByDocumentContextIdAsync(long documentContextId, string defaultDbAlias, string requestId);
         Task<AppResponses<int>> CountFragmentsByDocumentContextIdsAsync(IReadOnlyCollection<long> documentContextIds, string defaultDbAlias, string requestId);
         Task<AppResponses<int>> UpdateExtractionAsync(RespuestaHistoricalDocumentIndexRecord record, string defaultDbAlias, string requestId);
@@ -161,6 +162,40 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
 
             record.created_at = record.created_at == default ? DateTime.UtcNow : record.created_at;
             return InsertRecordAsync(_engine, _logger, FragmentTableName, record, defaultDbAlias, requestId, "document_fragment");
+        }
+
+        public async Task<AppResponses<bool>> ExistsFragmentHashAsync(string fragmentHash, string defaultDbAlias, string requestId)
+        {
+            if (string.IsNullOrWhiteSpace(fragmentHash))
+            {
+                return Validation<bool>("fragment_hash", "FragmentHash requerido", requestId);
+            }
+
+            var result = await QueryRecordsAsync<RespuestaHistoricalDocumentFragmentRecord>(
+                _engine,
+                _logger,
+                FragmentTableName,
+                defaultDbAlias,
+                requestId,
+                "document_fragment_exists_hash",
+                new Dictionary<string, object> { ["fragment_hash"] = fragmentHash.Trim() },
+                rawConditions: null,
+                limit: 1);
+
+            if (!result.success)
+            {
+                return Failure<bool>("Repository", "document_fragment_exists_hash", result.message, requestId);
+            }
+
+            var exists = result.data?.Count > 0;
+            return new AppResponses<bool>
+            {
+                success = true,
+                message = exists ? "Existe" : "No existe",
+                data = exists,
+                meta = new AppMeta { Status = exists ? "exists" : "empty", RequestId = requestId, Total = exists ? 1 : 0 },
+                errors = []
+            };
         }
 
         public async Task<AppResponses<int>> DeleteFragmentsByDocumentContextIdAsync(long documentContextId, string defaultDbAlias, string requestId)
@@ -463,6 +498,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 "failed",
                 "unsupported",
                 "pending_ocr",
+                "low_quality",
                 "ready",
                 "skipped",
                 "skipped_duplicate"
