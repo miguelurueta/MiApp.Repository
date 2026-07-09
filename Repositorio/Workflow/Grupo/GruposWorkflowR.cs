@@ -108,7 +108,7 @@ namespace MiApp.Repository.Repositorio.Workflow.Grupo
                     },
                     Limit = 1,
                     DefaultAlias = defaultDbAlias,
-                    Columns = new List<string> { "Id_Actvidad" }
+                    Columns = new List<string> { "id_Actividad" }
                 };
 
                 var resultadoD = await _daperCrudEngine.GetAllAsync<GruposWorkflow>(queryOptions);
