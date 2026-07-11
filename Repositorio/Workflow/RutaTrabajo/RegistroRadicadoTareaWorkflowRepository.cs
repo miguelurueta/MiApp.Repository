@@ -71,9 +71,9 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             if (idGabinete <= 0) return Validation("idGabinete", "IdGabinete requerido");
             if (idActividadWorkflow <= 0) return Validation("idActividadWorkflow", "IdActividadWorkflow requerido");
             if (idUsuarioWorkflow <= 0) return Validation("idUsuarioWorkflow", "IdUsuarioWorkflow requerido");
-            if (idFlujoTrabajo <= 0) return Validation("IdFlujoTrabajo", "IdFlujoTrabajo requerido");
-            if (idActiovidadFujoTrabajo <= 0) return Validation("IdActiovidadFujoTrabajo", "IdActiovidadFujoTrabajo requerido");
-            if (idUsuarioWorkflowFlujoTrabajo <= 0) return Validation("idUsuarioWorkflowFlujoTrabajo", "IdUsuarioWorkflowFlujoTrabajo requerido");
+            if (idFlujoTrabajo < 0) return Validation("IdFlujoTrabajo", "IdFlujoTrabajo invalido");
+            if (idActiovidadFujoTrabajo < 0) return Validation("IdActiovidadFujoTrabajo", "IdActiovidadFujoTrabajo invalido");
+            if (idUsuarioWorkflowFlujoTrabajo < 0) return Validation("idUsuarioWorkflowFlujoTrabajo", "IdUsuarioWorkflowFlujoTrabajo invalido");
             if (string.IsNullOrWhiteSpace(defaultDbAlias)) return Validation("defaultDbAlias", "DefaultDbAlias requerido");
             if (relaciones == null) return Validation("relaciones", "RelacionCamposRutaWorklflowDto requerido");
 
@@ -229,7 +229,7 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             var columnas = new List<string>();
             var parametros = new DynamicParameters();
 
-            AddColumn(columnasTabla, columnas, parametros, "INICIO_TAREAS_WORKFLOW_ID_TARE", lastInsertId);
+            AddColumn(columnasTabla, columnas, parametros, "INICIO_TAREAS_WORKFLOW_ID_TAREA", lastInsertId);
             AddColumn(columnasTabla, columnas, parametros, "ID_GABINETE", idGabinete);
             AddColumn(columnasTabla, columnas, parametros, "ID_IMAGEN", idImagen);
             AddColumn(columnasTabla, columnas, parametros, "FLUJO_TRABAJO_WF", idFlujoTrabajo);
@@ -248,7 +248,7 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
                     throw new InvalidOperationException($"NombreCampoRuta invalido: {nombreColumna}");
                 }
 
-                if (!columnasTabla.Contains(nombreColumna))
+                if (!columnasTabla.TryGetValue(nombreColumna, out var tipoColumna))
                 {
                     throw new InvalidOperationException($"Campo dinamico no existe en {tableName}: {nombreColumna}");
                 }
@@ -259,7 +259,7 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
                 }
 
                 columnas.Add(nombreColumna);
-                parametros.Add(GetParameterName(nombreColumna), relacion.DatoCampoPlantilla);
+                parametros.Add(GetParameterName(nombreColumna), NormalizeDynamicValue(tipoColumna, relacion.DatoCampoPlantilla));
             }
 
             if (columnas.Count == 0)
@@ -316,29 +316,29 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             await conn.ExecuteAsync(sql, estado, trans);
         }
 
-        private static async Task<HashSet<string>> CargarColumnasTablaAsync(IDbConnection conn, IDbTransaction trans, string tableName)
+        private static async Task<Dictionary<string, string>> CargarColumnasTablaAsync(IDbConnection conn, IDbTransaction trans, string tableName)
         {
             const string sql = """
-                SELECT COLUMN_NAME
+                SELECT COLUMN_NAME, DATA_TYPE
                 FROM information_schema.columns
                 WHERE table_schema = DATABASE()
                   AND table_name = @tableName;
                 """;
 
-            var columnas = await conn.QueryAsync<string>(sql, new { tableName }, trans);
+            var columnas = await conn.QueryAsync<ColumnMetadata>(sql, new { tableName }, trans);
             return columnas
-                .Where(c => !string.IsNullOrWhiteSpace(c))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                .Where(c => !string.IsNullOrWhiteSpace(c.COLUMN_NAME))
+                .ToDictionary(c => c.COLUMN_NAME, c => c.DATA_TYPE, StringComparer.OrdinalIgnoreCase);
         }
 
         private static void AddColumn(
-            HashSet<string> columnasTabla,
+            Dictionary<string, string> columnasTabla,
             List<string> columnas,
             DynamicParameters parametros,
             string columnName,
             object? value)
         {
-            if (!columnasTabla.Contains(columnName))
+            if (!columnasTabla.ContainsKey(columnName))
             {
                 throw new InvalidOperationException($"CAMPO NO DEFINIDO EN PROMPT / no existe en tabla: {columnName}");
             }
@@ -347,7 +347,34 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             parametros.Add(GetParameterName(columnName), value);
         }
 
+        private static object? NormalizeDynamicValue(string dataType, object? value)
+        {
+            if (value is string text
+                && string.IsNullOrWhiteSpace(text)
+                && IsDateType(dataType))
+            {
+                return string.Equals(dataType, "date", StringComparison.OrdinalIgnoreCase)
+                    ? DateTime.Today
+                    : DateTime.Now;
+            }
+
+            return value;
+        }
+
+        private static bool IsDateType(string dataType)
+        {
+            return string.Equals(dataType, "date", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dataType, "datetime", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dataType, "timestamp", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static string GetParameterName(string columnName) => "@" + Regex.Replace(columnName, "[^A-Za-z0-9_]", "_");
+
+        private sealed class ColumnMetadata
+        {
+            public string COLUMN_NAME { get; set; } = string.Empty;
+            public string DATA_TYPE { get; set; } = string.Empty;
+        }
 
         private static AppResponses<RegistroTareaWorkflowResultDto> Validation(string field, string message)
         {
