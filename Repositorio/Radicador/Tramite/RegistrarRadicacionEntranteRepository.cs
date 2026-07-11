@@ -224,6 +224,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         trans,
                         request,
                         parametrosBackendResult,
+                        estructuraPlantilla,
                         idUsuarioRadicador,
                         idRadicadoPlantilla,
                         nuevoConsecutivo,
@@ -693,6 +694,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             IDbTransaction trans,
             RegistrarRadicacionEntranteRequestDto request,
             ParametrosRadicadosDto parametrosBackendResult,
+            SystemPlantillaRadicado plantilla,
             int idUsuarioRadicador,
             int idRadicadoPlantilla,
             int consecutivo,
@@ -706,6 +708,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 var buildResult = _registroEstadoIniciallBuilder.Build(
                     request,
                     parametrosBackendResult,
+                    plantilla,
                     idUsuarioRadicador,
                     idRadicadoPlantilla,
                     consecutivo,
