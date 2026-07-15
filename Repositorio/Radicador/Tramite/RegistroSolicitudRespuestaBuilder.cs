@@ -37,14 +37,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     new(request.IdPlantilla, "system_plantilla_radicado_id_plantilla", "System_Plantilla_Radicado_id_Plantilla", "id_plantilla"),
                     new(idRadicadoPlantilla, "id_radicado_plantilla", "id_radicado"),
                     new(radicadoTexto, "RADICADO", "radicado"),
-                    new(GetDestinatarioNombre(request), "DESTINATARIO", "destinatario"),
+                    new(GetDestinatarioNombre(request, parametrosBackendResult), "DESTINATARIO", "destinatario"),
                     new(tramiteDocumento, "TRAMITE_DOCUMENTO", "tramite_documento"),
                     new(idUsuarioGestion, "ID_USER", "id_usuario_gestion_propietario"),
                     new(idUsuarioRadicador, "id_usuario_responsable", "id_usuario_radicador", "id_usuario"),
                     new(GetDestinatarioExternoId(request), "codigo_dest_externo"),
                     new(parametrosBackendResult.NombreAreaRemitdest.NombreArea, "AREA_RESPONSABLE", "area_responsable"),
                     new(parametrosBackendResult.NombreAreaRemitdest.CargoRemite, "CARGO_RESPONSABLE", "cargo_responsable"),
-                    new(GetDestinatarioNombre(request), "USUARIO_RESPONSABLE", "usuario_responsable"),
+                    new(GetDestinatarioNombre(request, parametrosBackendResult), "USUARIO_RESPONSABLE", "usuario_responsable"),
                     new(idTipoRadicado, "IdtipoRadicado", "IdTipoRadicado"),
                     new(parametrosBackendResult.RemitDestInterno.Login_Usuario, "USER_OPER", "user_oper", "usuario_oper"),
                     new(request.ASUNTO, "asunto", "Asunto"),
@@ -63,8 +63,16 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
         }
 
-        private static string GetDestinatarioNombre(RegistrarRadicacionEntranteRequestDto request)
+        private static string GetDestinatarioNombre(
+            RegistrarRadicacionEntranteRequestDto request,
+            ParametrosRadicadosDto? parametrosBackendResult = null)
         {
+            var nombreBackend = parametrosBackendResult?.NombreAreaRemitdest?.NombreRemitente?.Trim();
+            if (!string.IsNullOrWhiteSpace(nombreBackend))
+            {
+                return nombreBackend;
+            }
+
             return request.Destinatario?.Destinatario?.Trim() ?? string.Empty;
         }
 

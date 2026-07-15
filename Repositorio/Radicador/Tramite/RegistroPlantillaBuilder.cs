@@ -241,7 +241,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 Asunto = asunto,
                 DescripcionDocumento = descripcionDocumento,
                 NumeroFolios = numeroFolios,
-                DestinatarioNombre = GetDestinatarioNombre(request),
+                DestinatarioNombre = GetDestinatarioNombre(request, parametrosBackendResult),
                 RemitenteTexto = GetRemitenteTexto(request),
                 DestinatarioExternoId = GetDestinatarioExternoId(request),
                 RemitDestInternoId = GetRemitDestInternoId(request),
@@ -281,11 +281,28 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
         private static string GetRemitenteNombre(RegistrarRadicacionEntranteRequestDto request)
         {
-            return request.Remitente?.Nombre?.Trim() ?? string.Empty;
+            var raw = request.Remitente?.Nombre?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return string.Empty;
+            }
+
+            var separatorIndex = raw.IndexOf('|');
+            return separatorIndex < 0
+                ? raw
+                : raw[..separatorIndex].Trim();
         }
 
-        private static string GetDestinatarioNombre(RegistrarRadicacionEntranteRequestDto request)
+        private static string GetDestinatarioNombre(
+            RegistrarRadicacionEntranteRequestDto request,
+            ParametrosRadicadosDto? parametrosBackendResult = null)
         {
+            var nombreBackend = parametrosBackendResult?.NombreAreaRemitdest?.NombreRemitente?.Trim();
+            if (!string.IsNullOrWhiteSpace(nombreBackend))
+            {
+                return nombreBackend;
+            }
+
             return request.Destinatario?.Destinatario?.Trim() ?? string.Empty;
         }
 
