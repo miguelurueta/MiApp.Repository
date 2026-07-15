@@ -290,7 +290,8 @@ namespace MiApp.Services.Service.Usuario
                     [
                         "adr.Codigo_Area AS IdArea",
                         "adr.nombre_area AS NombreArea",
-                        "rdi.Cargo_Remite AS CargoRemite"
+                        "rdi.Cargo_Remite AS CargoRemite",
+                        "rdi.Nombre_Remitente AS NombreRemitente"
                     ],
                     Joins =
                     [

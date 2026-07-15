@@ -46,12 +46,12 @@ namespace MiApp.Repository.Repositorio.Workflow.Flujo
                 var queryOptions = new QueryOptions
                 {
                     TableName = "wf_registro_actividaes_flujos_trabajo",
-                    Columns =
+                    RawSelect = string.Join(", ",
                     [
                         "ID_REGISTRO_ACTIVIDAD_FLUJO_TRABAJO AS IdRegistroActividadFlujoTrabajo",
                         "listado_actividades_workflow_Id_Actividad AS IdActividadFlujoTrabajo",
                         "COALESCE(ID_USUARIO_WORKFLOW, 0) AS IdUsuarioWorkflowFlujoTrabajo"
-                    ],
+                    ]),
                     Filters = new Dictionary<string, object>
                     {
                         ["wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO"] = idFlujoTrabajo,
