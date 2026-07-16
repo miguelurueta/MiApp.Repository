@@ -66,22 +66,7 @@ namespace MiApp.Repository.DataAccess
                     return result;
                 }
 
-                dynamicParams = new DynamicParameters();
-                if (_Option.Filters != null)
-                {
-                    foreach (var kvp in _Option.Filters)
-                    {
-                        dynamicParams.Add(kvp.Key, kvp.Value);
-                    }
-                }
-
-                if (_Option.RawParameters != null)
-                {
-                    foreach (var kvp in _Option.RawParameters)
-                    {
-                        dynamicParams.Add(kvp.Key, kvp.Value);
-                    }
-                }
+                dynamicParams = BuildQueryParameters(_Option);
 
                 result.SqlGeneral = ConstruirSqlConParametros(RetBuild.Sql, dynamicParams);
                 stopwatch.Start();
@@ -257,21 +242,7 @@ namespace MiApp.Repository.DataAccess
                 }
 
                 // Agregar parámetros
-                if (_Option.Filters != null)
-                {
-                    foreach (var kvp in _Option.Filters)
-                    {
-                        dynamicParams.Add(kvp.Key, kvp.Value);
-                    }
-                }
-
-                if (_Option.RawParameters != null)
-                {
-                    foreach (var kvp in _Option.RawParameters)
-                    {
-                        dynamicParams.Add(kvp.Key, kvp.Value);
-                    }
-                }
+                dynamicParams = BuildQueryParameters(_Option);
 
                 // Extender SQL con FOR UPDATE si aplica
                 string sqlFinal = RetBuild.Sql;
@@ -294,7 +265,7 @@ namespace MiApp.Repository.DataAccess
                 result.SqlGeneral = ConstruirSqlConParametros(sqlFinal, dynamicParams);
 
                 // Ejecutar consulta
-                result.Data = await conn.QueryAsync<T>(sqlFinal, _Option.Filters, trans);
+                result.Data = await conn.QueryAsync<T>(sqlFinal, dynamicParams, trans);
                 stopwatch.Stop();
 
                 // Auditoría
@@ -1604,6 +1575,40 @@ namespace MiApp.Repository.DataAccess
                 retBuild.Sql = "";
                 return retBuild;
             }
+        }
+
+        private static DynamicParameters BuildQueryParameters(QueryOptions option)
+        {
+            var dynamicParams = new DynamicParameters();
+
+            if (option.Filters != null)
+            {
+                foreach (var kvp in option.Filters)
+                {
+                    dynamicParams.Add(kvp.Key, kvp.Value);
+                }
+            }
+
+            if (option.MultiValueFilters != null)
+            {
+                foreach (var kvp in option.MultiValueFilters)
+                {
+                    for (var i = 0; i < kvp.Value.Count; i++)
+                    {
+                        dynamicParams.Add($"{kvp.Key}_in{i}", kvp.Value[i]);
+                    }
+                }
+            }
+
+            if (option.RawParameters != null)
+            {
+                foreach (var kvp in option.RawParameters)
+                {
+                    dynamicParams.Add(kvp.Key, kvp.Value);
+                }
+            }
+
+            return dynamicParams;
         }
 
         private string ConstruirSqlConParametros(string sql, DynamicParameters dynamicParams)
