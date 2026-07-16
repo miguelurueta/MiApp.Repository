@@ -207,11 +207,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
             string defaultDbAlias)
         {
             var ids = idRespuestaRadicado.Where(x => x > 0).Distinct().ToArray();
-            var rawIds = string.Join(",", ids);
-            var rawConditions = new List<string>
-            {
-                $"AND id_respuesta_radicado IN ({rawIds})"
-            };
+            var rawConditions = new List<string>();
 
             if (!query.IncludeFailedDocuments)
             {
@@ -224,6 +220,10 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 DefaultAlias = defaultDbAlias.Trim(),
                 Limit = Math.Max(1, query.MaxDocumentos),
                 RawConditions = rawConditions,
+                MultiValueFilters = new Dictionary<string, List<object>>
+                {
+                    ["id_respuesta_radicado"] = ids.Cast<object>().ToList()
+                },
                 Columns =
                 [
                     "id AS Id",
