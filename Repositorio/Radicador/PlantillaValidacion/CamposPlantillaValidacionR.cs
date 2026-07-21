@@ -44,10 +44,10 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                     {
                         "cpv.Nombre_Campo",
                         "cpv.Tipo_Campo",
-                        "cpv.Unico_campo_pqr",
-                        "cpv.Aloja_null_campo_pqr",
-                        "cpv.Visible_Campo_pqr",
-                        "cpv.Obligatorio_Campo_pqr",
+                        "cpv.Unico_campo_pqr AS Unico_campo",
+                        "cpv.Aloja_null_campo_pqr AS Aloja_null_campo",
+                        "cpv.Visible_Campo_pqr AS Visible_Campo",
+                        "cpv.Obligatorio_Campo_pqr AS Obligatorio_Campo",
                         "cpv.Orden_Campos",
                         "cpv.Campo_Primari_Key as IDENTI_CAMPO",
                         "cpv.Campo_Iidenti_pqr",
@@ -168,7 +168,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                     };
                 }
 
-                if (resultado.Data == null || resultado.Data.Any())
+                if (resultado.Data == null || !resultado.Data.Any())
                 {
                     return new AppResponse<string>
                     {
