@@ -21,6 +21,11 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
             string nombreCampo,
             string defaultDbAlias);
 
+        Task<AppResponse<DetallePlantillaRadicado>> RetornaDetalleCampoPlantillaRadicacion(
+            int IdPlantillaRadicado,
+            string nombreCampo,
+            string defaultDbAlias);
+
         Task<AppResponse<DetallePlantillaRadicado[]>> SolicitaCamposDnamicos(
             int IdPlantillaRadicado,
             string defaultDbAlias);
@@ -215,7 +220,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                 QueryResult<string> resultado =
                     await _DaperCrudEngine.GetAllAsync<string>(options);
 
-                if (resultado.Data == null || resultado.Data.Any())
+                if (resultado.Data == null || !resultado.Data.Any())
                 {
                     return new AppResponse<string>
                     {
@@ -241,6 +246,67 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     ErrorMessage = ex.Message,
                     Data = null,
                     Meta = null
+                };
+            }
+        }
+
+        public async Task<AppResponse<DetallePlantillaRadicado>> RetornaDetalleCampoPlantillaRadicacion(
+            int IdPlantillaRadicado,
+            string NombreCampo,
+            string defaultDbAlias)
+        {
+            try
+            {
+                var options = new QueryOptions
+                {
+                    TableName = "detalle_plantilla_radicado",
+                    Filters = new Dictionary<string, object>
+                    {
+                        {"System_Plantilla_Radicado_id_Plantilla", IdPlantillaRadicado},
+                        {"Campo_Plantilla", NombreCampo}
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+
+                var resultado = await _DaperCrudEngine.GetAllAsync<DetallePlantillaRadicado>(options);
+
+                if (!resultado.Success)
+                {
+                    return new AppResponse<DetallePlantillaRadicado>
+                    {
+                        Success = false,
+                        Message = "Error consultando detalle de campo destino",
+                        ErrorMessage = resultado.ErrorMessage,
+                        Data = null
+                    };
+                }
+
+                if (resultado.Data == null || !resultado.Data.Any())
+                {
+                    return new AppResponse<DetallePlantillaRadicado>
+                    {
+                        Success = true,
+                        Message = "NO_RECORD_FOUND",
+                        Data = null
+                    };
+                }
+
+                return new AppResponse<DetallePlantillaRadicado>
+                {
+                    Success = true,
+                    Message = "YES",
+                    Data = resultado.Data.First()
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<DetallePlantillaRadicado>
+                {
+                    Success = false,
+                    Message = "Error consultando detalle de campo destino",
+                    ErrorMessage = ex.Message,
+                    Data = null
                 };
             }
         }

@@ -32,6 +32,10 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                 List<RelCamposValRadic> RelCamposValRadic,
                 string defaultDbAlias
             );
+
+        Task<AppResponse<List<RelCamposValRadic>>> SolicitaRelacionCamposValidacionDinamica(
+            int idScript,
+            string defaultDbAlias);
     }
 
     // ============================
@@ -68,7 +72,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
 
                 var resultado = await _DaperCrudEngine.GetAllAsync<Plantillavalidacion>(opciones);
 
-                if (resultado.Data == null || resultado.Data.Any())
+                if (resultado.Data == null || !resultado.Data.Any())
                 {
                     return new AppResponse<Plantillavalidacion>
                     {
@@ -407,6 +411,58 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                 {
                     Success = false,
                     Message = "Error consultando plantilla de validación",
+                    ErrorMessage = ex.Message,
+                    Data = null
+                };
+            }
+        }
+
+        public async Task<AppResponse<List<RelCamposValRadic>>> SolicitaRelacionCamposValidacionDinamica(
+            int idScript,
+            string defaultDbAlias)
+        {
+            var resultado = new QueryResult<RelCamposValRadic>();
+
+            try
+            {
+                var opciones = new QueryOptions
+                {
+                    TableName = "rel_campos_val_radic",
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "Script_actividades_Id_Script", idScript }
+                    },
+                    DefaultAlias = defaultDbAlias
+                };
+
+                resultado = await _DaperCrudEngine.GetAllAsync<RelCamposValRadic>(opciones);
+
+                if (!resultado.Success)
+                {
+                    return new AppResponse<List<RelCamposValRadic>>
+                    {
+                        Success = false,
+                        Message = "Error consultando relacion fuente destino",
+                        ErrorMessage = resultado.ErrorMessage,
+                        Data = null
+                    };
+                }
+
+                return new AppResponse<List<RelCamposValRadic>>
+                {
+                    Success = true,
+                    Message = "YES",
+                    Data = resultado.Data?.ToList() ?? new List<RelCamposValRadic>(),
+                    Meta = AppMetaBuilder.Build(resultado, resultado.Data?.Count() ?? 0, 1,
+                        "ValidacionR.SolicitaRelacionCamposValidacionDinamica", "")
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<List<RelCamposValRadic>>
+                {
+                    Success = false,
+                    Message = "Error consultando relacion fuente destino",
                     ErrorMessage = ex.Message,
                     Data = null
                 };
