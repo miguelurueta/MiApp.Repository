@@ -207,6 +207,13 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                     .Where(x => !string.IsNullOrWhiteSpace(x.Nombre_Campo))
                     .ToDictionary(x => x.Nombre_Campo.Trim(), StringComparer.OrdinalIgnoreCase);
 
+                var tieneIdentificacionEnRequest = metadataByName.Values.Any(campo =>
+                    campo.Campo_Iidenti_pqr == 1 &&
+                    !string.IsNullOrWhiteSpace(campo.Nombre_Campo) &&
+                    campos.TryGetValue(campo.Nombre_Campo.Trim(), out var valor) &&
+                    valor != null &&
+                    !string.IsNullOrWhiteSpace(valor.ToString()));
+
                 var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
                 var fieldRules = new List<CampoParameterRegla>();
 
@@ -227,7 +234,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                         CampoTipo = new CampoTipo
                         {
                             Tipo = string.IsNullOrWhiteSpace(campo.Tipo_Campo) ? "string" : campo.Tipo_Campo,
-                            EsUnico = campo.Unico_campo == 1
+                            EsUnico = EsCampoUnicoParaTercero(campo, tieneIdentificacionEnRequest)
                         },
                         Reglas = campo.Obligatorio_Campo == 1
                             ? new List<string> { "required" }
@@ -290,6 +297,18 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             {
                 throw new ArgumentException($"Identificador invalido: {field}");
             }
+        }
+
+        private static bool EsCampoUnicoParaTercero(
+            CAMPOS_PLANTILLA_VALIDACION_PQR campo,
+            bool tieneIdentificacionEnRequest)
+        {
+            if (campo.Unico_campo == 1 || campo.Campo_Iidenti_pqr == 1)
+            {
+                return true;
+            }
+
+            return campo.Campo_nombre_pqr == 1 && !tieneIdentificacionEnRequest;
         }
     }
 }
