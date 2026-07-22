@@ -25,6 +25,15 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             IReadOnlyCollection<CAMPOS_PLANTILLA_VALIDACION_PQR> metadata,
             string defaultDbAlias,
             string usuario);
+
+        Task<AppResponse<bool>> ActualizarRegistroAsync(
+            string nombrePlantillaValidacion,
+            string campoPrimaryKey,
+            int idRegistro,
+            IReadOnlyDictionary<string, object?> campos,
+            IReadOnlyCollection<CAMPOS_PLANTILLA_VALIDACION_PQR> metadata,
+            string defaultDbAlias,
+            string usuario);
     }
 
     public sealed class TercerosPlantillaValidacionRepository : ITercerosPlantillaValidacionRepository
@@ -286,6 +295,116 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                     ErrorMessage = ex.Message,
                     Data = 0,
                     Meta = AppMetaBuilder.Build(result, 0, 0, nameof(CrearRegistroAsync), string.Empty)
+                };
+            }
+        }
+
+        public async Task<AppResponse<bool>> ActualizarRegistroAsync(
+            string nombrePlantillaValidacion,
+            string campoPrimaryKey,
+            int idRegistro,
+            IReadOnlyDictionary<string, object?> campos,
+            IReadOnlyCollection<CAMPOS_PLANTILLA_VALIDACION_PQR> metadata,
+            string defaultDbAlias,
+            string usuario)
+        {
+            var result = new QueryResult<bool>();
+
+            try
+            {
+                ValidateIdentifier(nombrePlantillaValidacion, nameof(nombrePlantillaValidacion));
+                ValidateIdentifier(campoPrimaryKey, nameof(campoPrimaryKey));
+
+                if (idRegistro <= 0)
+                {
+                    throw new ArgumentException("idRegistro debe ser mayor que cero.", nameof(idRegistro));
+                }
+
+                var metadataByName = metadata
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Nombre_Campo))
+                    .ToDictionary(x => x.Nombre_Campo.Trim(), StringComparer.OrdinalIgnoreCase);
+
+                var tieneIdentificacionEnRequest = metadataByName.Values.Any(campo =>
+                    campo.Campo_Iidenti_pqr == 1 &&
+                    !string.IsNullOrWhiteSpace(campo.Nombre_Campo) &&
+                    campos.TryGetValue(campo.Nombre_Campo.Trim(), out var valor) &&
+                    valor != null &&
+                    !string.IsNullOrWhiteSpace(valor.ToString()));
+
+                var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                var fieldRules = new List<CampoParameterRegla>();
+
+                foreach (var entry in campos)
+                {
+                    if (!metadataByName.TryGetValue(entry.Key, out var campo) ||
+                        string.Equals(entry.Key, campoPrimaryKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var fieldName = campo.Nombre_Campo.Trim();
+                    ValidateIdentifier(fieldName, nameof(campos));
+                    values[fieldName] = entry.Value ?? DBNull.Value;
+                    fieldRules.Add(new CampoParameterRegla
+                    {
+                        Nombre = fieldName,
+                        CampoTipo = new CampoTipo
+                        {
+                            Tipo = string.IsNullOrWhiteSpace(campo.Tipo_Campo) ? "string" : campo.Tipo_Campo,
+                            EsUnico = EsCampoUnicoParaTercero(campo, tieneIdentificacionEnRequest)
+                        },
+                        Reglas = campo.Obligatorio_Campo == 1
+                            ? new List<string> { "required" }
+                            : new List<string>()
+                    });
+                }
+
+                var options = new QueryOptions
+                {
+                    TableName = nombrePlantillaValidacion,
+                    DefaultAlias = defaultDbAlias,
+                    Filters = new Dictionary<string, object>
+                    {
+                        { campoPrimaryKey, idRegistro }
+                    },
+                    CampoParameterRegla = fieldRules,
+                    ReglasValidacionCampo = values,
+                    UseValidateCampos = true
+                };
+
+                result = await _dapperCrudEngine.UpdateDynamicWithValidationAsync(
+                    options,
+                    usuario);
+
+                if (!result.Success)
+                {
+                    return new AppResponse<bool>
+                    {
+                        Success = false,
+                        Message = result.Message,
+                        ErrorMessage = result.ErrorMessage,
+                        Data = result.Data?.FirstOrDefault() ?? false,
+                        Meta = AppMetaBuilder.Build(result, 0, 0, nameof(ActualizarRegistroAsync), string.Empty, result.ValidationErrors)
+                    };
+                }
+
+                return new AppResponse<bool>
+                {
+                    Success = true,
+                    Message = "YES",
+                    Data = result.Data?.FirstOrDefault() ?? false,
+                    Meta = AppMetaBuilder.Build(result, result.TotalRecords ?? 0, 1, nameof(ActualizarRegistroAsync), string.Empty)
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<bool>
+                {
+                    Success = false,
+                    Message = "Error actualizando registro de tercero",
+                    ErrorMessage = ex.Message,
+                    Data = false,
+                    Meta = AppMetaBuilder.Build(result, 0, 0, nameof(ActualizarRegistroAsync), string.Empty)
                 };
             }
         }
