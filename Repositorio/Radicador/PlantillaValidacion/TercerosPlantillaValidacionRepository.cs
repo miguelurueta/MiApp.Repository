@@ -34,6 +34,26 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             IReadOnlyCollection<CAMPOS_PLANTILLA_VALIDACION_PQR> metadata,
             string defaultDbAlias,
             string usuario);
+
+        Task<AppResponse<bool>> EliminarRegistroAsync(
+            string nombrePlantillaValidacion,
+            string campoPrimaryKey,
+            int idRegistro,
+            string defaultDbAlias);
+
+        Task<AppResponse<bool>> TieneGuiasEnvioAsync(
+            int idRegistro,
+            string defaultDbAlias);
+
+        Task<AppResponse<List<string>>> SolicitaPlantillasRadicacionConReferenciaAsync(
+            int idScript,
+            int idRegistro,
+            string defaultDbAlias);
+
+        Task<AppResponse<bool>> ExisteRelacionValidacionRadicacionAsync(
+            int idPlantillaValidacion,
+            int idRegistro,
+            string defaultDbAlias);
     }
 
     public sealed class TercerosPlantillaValidacionRepository : ITercerosPlantillaValidacionRepository
@@ -409,6 +429,303 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             }
         }
 
+        public async Task<AppResponse<bool>> EliminarRegistroAsync(
+            string nombrePlantillaValidacion,
+            string campoPrimaryKey,
+            int idRegistro,
+            string defaultDbAlias)
+        {
+            var result = new QueryResult<bool>();
+
+            try
+            {
+                ValidateIdentifier(nombrePlantillaValidacion, nameof(nombrePlantillaValidacion));
+                ValidateIdentifier(campoPrimaryKey, nameof(campoPrimaryKey));
+
+                if (idRegistro <= 0)
+                {
+                    throw new ArgumentException("idRegistro debe ser mayor que cero.", nameof(idRegistro));
+                }
+
+                var options = new QueryOptions
+                {
+                    TableName = nombrePlantillaValidacion,
+                    DefaultAlias = defaultDbAlias,
+                    Filters = new Dictionary<string, object>
+                    {
+                        { campoPrimaryKey, idRegistro }
+                    }
+                };
+
+                result = await _dapperCrudEngine.DeleteAsync<object>(options);
+
+                if (!result.Success)
+                {
+                    return new AppResponse<bool>
+                    {
+                        Success = false,
+                        Message = result.Message,
+                        ErrorMessage = result.ErrorMessage,
+                        Data = false,
+                        Meta = AppMetaBuilder.Build(result, 0, 0, nameof(EliminarRegistroAsync), string.Empty)
+                    };
+                }
+
+                return new AppResponse<bool>
+                {
+                    Success = true,
+                    Message = "YES",
+                    Data = result.Data?.FirstOrDefault() ?? false,
+                    Meta = AppMetaBuilder.Build(result, result.TotalRecords ?? 0, 1, nameof(EliminarRegistroAsync), string.Empty)
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<bool>
+                {
+                    Success = false,
+                    Message = "Error eliminando registro de tercero",
+                    ErrorMessage = ex.Message,
+                    Data = false,
+                    Meta = AppMetaBuilder.Build(result, 0, 0, nameof(EliminarRegistroAsync), string.Empty)
+                };
+            }
+        }
+
+        public async Task<AppResponse<bool>> TieneGuiasEnvioAsync(
+            int idRegistro,
+            string defaultDbAlias)
+        {
+            var result = new QueryResult<object>();
+
+            try
+            {
+                if (idRegistro <= 0)
+                {
+                    throw new ArgumentException("idRegistro debe ser mayor que cero.", nameof(idRegistro));
+                }
+
+                var options = new QueryOptions
+                {
+                    TableName = "ra_guia_interna",
+                    Columns = new List<string> { "Destinatario_Ext" },
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "Destinatario_Ext", idRegistro }
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+
+                result = await _dapperCrudEngine.GetAllAsync<object>(options);
+
+                if (!result.Success)
+                {
+                    return new AppResponse<bool>
+                    {
+                        Success = false,
+                        Message = "Error verificando guias de envio del tercero",
+                        ErrorMessage = result.ErrorMessage,
+                        Data = false,
+                        Meta = AppMetaBuilder.Build(result, 0, 0, nameof(TieneGuiasEnvioAsync), string.Empty)
+                    };
+                }
+
+                return new AppResponse<bool>
+                {
+                    Success = true,
+                    Message = "YES",
+                    Data = result.Data?.Any() == true,
+                    Meta = AppMetaBuilder.Build(result, result.Data?.Count() ?? 0, 1, nameof(TieneGuiasEnvioAsync), string.Empty)
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<bool>
+                {
+                    Success = false,
+                    Message = "Error verificando guias de envio del tercero",
+                    ErrorMessage = ex.Message,
+                    Data = false,
+                    Meta = AppMetaBuilder.Build(result, 0, 0, nameof(TieneGuiasEnvioAsync), string.Empty)
+                };
+            }
+        }
+
+        public async Task<AppResponse<List<string>>> SolicitaPlantillasRadicacionConReferenciaAsync(
+            int idScript,
+            int idRegistro,
+            string defaultDbAlias)
+        {
+            var resultPlantillas = new QueryResult<object>();
+
+            try
+            {
+                if (idScript <= 0)
+                {
+                    throw new ArgumentException("idScript debe ser mayor que cero.", nameof(idScript));
+                }
+
+                if (idRegistro <= 0)
+                {
+                    throw new ArgumentException("idRegistro debe ser mayor que cero.", nameof(idRegistro));
+                }
+
+                var plantillasOptions = new QueryOptions
+                {
+                    TableName = "ra_script_actividades",
+                    RawSelect = "DISTINCT NOMBRE_PLANTILLA AS NombrePlantilla",
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "Id_Script", idScript }
+                    },
+                    DefaultAlias = defaultDbAlias
+                };
+
+                resultPlantillas = await _dapperCrudEngine.GetAllAsync<object>(plantillasOptions);
+
+                if (!resultPlantillas.Success)
+                {
+                    return new AppResponse<List<string>>
+                    {
+                        Success = false,
+                        Message = "Error consultando plantillas de radicacion relacionadas al script",
+                        ErrorMessage = resultPlantillas.ErrorMessage,
+                        Data = new List<string>(),
+                        Meta = AppMetaBuilder.Build(resultPlantillas, 0, 0, nameof(SolicitaPlantillasRadicacionConReferenciaAsync), string.Empty)
+                    };
+                }
+
+                var plantillas = (resultPlantillas.Data ?? Enumerable.Empty<object>())
+                    .Select(x => ReadString(x, "NombrePlantilla"))
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var relacionadas = new List<string>();
+                foreach (var plantilla in plantillas)
+                {
+                    ValidateIdentifier(plantilla, nameof(plantilla));
+
+                    var existenciaOptions = new QueryOptions
+                    {
+                        TableName = plantilla,
+                        Columns = new List<string> { "remit_dest_interno_id_remit_dest_int" },
+                        Filters = new Dictionary<string, object>
+                        {
+                            { "remit_dest_interno_id_remit_dest_int", idRegistro }
+                        },
+                        Limit = 1,
+                        DefaultAlias = defaultDbAlias
+                    };
+
+                    var existenciaResult = await _dapperCrudEngine.GetAllAsync<object>(existenciaOptions);
+                    if (!existenciaResult.Success)
+                    {
+                        return new AppResponse<List<string>>
+                        {
+                            Success = false,
+                            Message = "Error verificando referencias en plantillas de radicacion",
+                            ErrorMessage = existenciaResult.ErrorMessage,
+                            Data = relacionadas,
+                            Meta = AppMetaBuilder.Build(existenciaResult, relacionadas.Count, 1, nameof(SolicitaPlantillasRadicacionConReferenciaAsync), string.Empty)
+                        };
+                    }
+
+                    if (existenciaResult.Data?.Any() == true)
+                    {
+                        relacionadas.Add(plantilla);
+                    }
+                }
+
+                return new AppResponse<List<string>>
+                {
+                    Success = true,
+                    Message = "YES",
+                    Data = relacionadas,
+                    Meta = AppMetaBuilder.Build(resultPlantillas, relacionadas.Count, 1, nameof(SolicitaPlantillasRadicacionConReferenciaAsync), string.Empty)
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<List<string>>
+                {
+                    Success = false,
+                    Message = "Error verificando referencias en plantillas de radicacion",
+                    ErrorMessage = ex.Message,
+                    Data = new List<string>(),
+                    Meta = AppMetaBuilder.Build(resultPlantillas, 0, 0, nameof(SolicitaPlantillasRadicacionConReferenciaAsync), string.Empty)
+                };
+            }
+        }
+
+        public async Task<AppResponse<bool>> ExisteRelacionValidacionRadicacionAsync(
+            int idPlantillaValidacion,
+            int idRegistro,
+            string defaultDbAlias)
+        {
+            var result = new QueryResult<object>();
+
+            try
+            {
+                if (idPlantillaValidacion <= 0)
+                {
+                    throw new ArgumentException("idPlantillaValidacion debe ser mayor que cero.", nameof(idPlantillaValidacion));
+                }
+
+                if (idRegistro <= 0)
+                {
+                    throw new ArgumentException("idRegistro debe ser mayor que cero.", nameof(idRegistro));
+                }
+
+                var options = new QueryOptions
+                {
+                    TableName = "ra_relacion_pla_validacion_pla_radicacion",
+                    Columns = new List<string> { "id_relacion" },
+                    Filters = new Dictionary<string, object>
+                    {
+                        { "id_plantilla_validacion", idPlantillaValidacion },
+                        { "id_registro_plantilla_validacion", idRegistro }
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                };
+
+                result = await _dapperCrudEngine.GetAllAsync<object>(options);
+
+                if (!result.Success)
+                {
+                    return new AppResponse<bool>
+                    {
+                        Success = false,
+                        Message = "Error verificando relacion validacion radicacion",
+                        ErrorMessage = result.ErrorMessage,
+                        Data = false,
+                        Meta = AppMetaBuilder.Build(result, 0, 0, nameof(ExisteRelacionValidacionRadicacionAsync), string.Empty)
+                    };
+                }
+
+                return new AppResponse<bool>
+                {
+                    Success = true,
+                    Message = "YES",
+                    Data = result.Data?.Any() == true,
+                    Meta = AppMetaBuilder.Build(result, result.Data?.Count() ?? 0, 1, nameof(ExisteRelacionValidacionRadicacionAsync), string.Empty)
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<bool>
+                {
+                    Success = false,
+                    Message = "Error verificando relacion validacion radicacion",
+                    ErrorMessage = ex.Message,
+                    Data = false,
+                    Meta = AppMetaBuilder.Build(result, 0, 0, nameof(ExisteRelacionValidacionRadicacionAsync), string.Empty)
+                };
+            }
+        }
+
         private static void ValidateIdentifier(string value, string field)
         {
             if (string.IsNullOrWhiteSpace(value) ||
@@ -428,6 +745,30 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             }
 
             return campo.Campo_nombre_pqr == 1 && !tieneIdentificacionEnRequest;
+        }
+
+        private static string ReadString(object row, string fieldName)
+        {
+            if (row is IReadOnlyDictionary<string, object?> readOnlyDictionary &&
+                readOnlyDictionary.TryGetValue(fieldName, out var readOnlyValue))
+            {
+                return readOnlyValue?.ToString()?.Trim() ?? string.Empty;
+            }
+
+            if (row is IDictionary<string, object?> nullableDictionary &&
+                nullableDictionary.TryGetValue(fieldName, out var nullableValue))
+            {
+                return nullableValue?.ToString()?.Trim() ?? string.Empty;
+            }
+
+            if (row is IDictionary<string, object> dictionary &&
+                dictionary.TryGetValue(fieldName, out var value))
+            {
+                return value?.ToString()?.Trim() ?? string.Empty;
+            }
+
+            var property = row.GetType().GetProperty(fieldName);
+            return property?.GetValue(row)?.ToString()?.Trim() ?? string.Empty;
         }
     }
 }
