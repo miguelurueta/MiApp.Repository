@@ -18,6 +18,13 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             IReadOnlyCollection<string> columnas,
             string defaultDbAlias);
 
+        Task<AppResponse<List<TerceroCampoAutocompleteOptionDto>>> SolicitaOpcionesAutocompleteCampoAsync(
+            string nombrePlantillaValidacion,
+            string nombreCampo,
+            string textoBuscado,
+            int limite,
+            string defaultDbAlias);
+
         Task<AppResponse<int>> CrearRegistroAsync(
             string nombrePlantillaValidacion,
             string campoPrimaryKey,
@@ -213,6 +220,97 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                     ErrorMessage = ex.Message,
                     Data = null,
                     Meta = AppMetaBuilder.Build(result, 0, 0, nameof(SolicitaValoresRegistroAsync), string.Empty)
+                };
+            }
+        }
+
+        public async Task<AppResponse<List<TerceroCampoAutocompleteOptionDto>>> SolicitaOpcionesAutocompleteCampoAsync(
+            string nombrePlantillaValidacion,
+            string nombreCampo,
+            string textoBuscado,
+            int limite,
+            string defaultDbAlias)
+        {
+            var result = new QueryResult<TerceroCampoAutocompleteOptionDto>();
+
+            try
+            {
+                ValidateIdentifier(nombrePlantillaValidacion, nameof(nombrePlantillaValidacion));
+                ValidateIdentifier(nombreCampo, nameof(nombreCampo));
+
+                var texto = textoBuscado?.Trim() ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(texto))
+                {
+                    return new AppResponse<List<TerceroCampoAutocompleteOptionDto>>
+                    {
+                        Success = true,
+                        Message = "YES",
+                        Data = new List<TerceroCampoAutocompleteOptionDto>(),
+                        Meta = AppMetaBuilder.Build(result, 0, 0, nameof(SolicitaOpcionesAutocompleteCampoAsync), string.Empty)
+                    };
+                }
+
+                var effectiveLimit = Math.Clamp(limite, 1, 20);
+                var options = new QueryOptions
+                {
+                    TableName = nombrePlantillaValidacion,
+                    RawSelect = $"DISTINCT {nombreCampo} AS IdValue, {nombreCampo} AS TexValue",
+                    RawConditions = new List<string>
+                    {
+                        $"WHERE {nombreCampo} IS NOT NULL",
+                        $"AND TRIM({nombreCampo}) <> ''",
+                        $"AND {nombreCampo} LIKE @textoBuscado"
+                    },
+                    RawParameters = new Dictionary<string, object>
+                    {
+                        ["textoBuscado"] = EscapeLikePrefix(texto) + "%"
+                    },
+                    OrderByFields = new List<OrderByField>
+                    {
+                        new() { Column = nombreCampo, Direction = "ASC" }
+                    },
+                    Limit = effectiveLimit,
+                    DefaultAlias = defaultDbAlias
+                };
+
+                result = await _dapperCrudEngine.GetAllAsync<TerceroCampoAutocompleteOptionDto>(options);
+
+                if (!result.Success)
+                {
+                    return new AppResponse<List<TerceroCampoAutocompleteOptionDto>>
+                    {
+                        Success = false,
+                        Message = "Error consultando autocomplete de tercero",
+                        ErrorMessage = result.ErrorMessage,
+                        Data = new List<TerceroCampoAutocompleteOptionDto>(),
+                        Meta = AppMetaBuilder.Build(result, 0, 0, nameof(SolicitaOpcionesAutocompleteCampoAsync), string.Empty)
+                    };
+                }
+
+                var rows = (result.Data ?? Enumerable.Empty<TerceroCampoAutocompleteOptionDto>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x.TexValue))
+                    .GroupBy(x => x.TexValue.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .Select(x => x.First())
+                    .Take(effectiveLimit)
+                    .ToList();
+
+                return new AppResponse<List<TerceroCampoAutocompleteOptionDto>>
+                {
+                    Success = true,
+                    Message = "YES",
+                    Data = rows,
+                    Meta = AppMetaBuilder.Build(result, rows.Count, 1, nameof(SolicitaOpcionesAutocompleteCampoAsync), string.Empty)
+                };
+            }
+            catch (Exception ex)
+            {
+                return new AppResponse<List<TerceroCampoAutocompleteOptionDto>>
+                {
+                    Success = false,
+                    Message = "Error consultando autocomplete de tercero",
+                    ErrorMessage = ex.Message,
+                    Data = new List<TerceroCampoAutocompleteOptionDto>(),
+                    Meta = AppMetaBuilder.Build(result, 0, 0, nameof(SolicitaOpcionesAutocompleteCampoAsync), string.Empty)
                 };
             }
         }
@@ -733,6 +831,14 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             {
                 throw new ArgumentException($"Identificador invalido: {field}");
             }
+        }
+
+        private static string EscapeLikePrefix(string value)
+        {
+            return value
+                .Replace("\\", "\\\\")
+                .Replace("%", "\\%")
+                .Replace("_", "\\_");
         }
 
         private static bool EsCampoUnicoParaTercero(
