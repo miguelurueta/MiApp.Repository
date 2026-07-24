@@ -30,7 +30,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                 var options = new QueryOptions
                 {
                     TableName = "relacion_script_plantilla rsp",
-                    Columns = new List<string> { "COALESCE(pv.Habilita_Ubicacion, 0) AS Habilitada" },
+                    RawSelect = "COALESCE(pv.Habilita_Ubicacion, 0) AS Habilitada",
                     Joins = new List<string>
                     {
                         @"INNER JOIN plantilla_validacion pv
