@@ -46,7 +46,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                         "cpv.Tipo_Campo",
                         "cpv.Unico_campo_pqr AS Unico_campo",
                         "cpv.Aloja_null_campo_pqr AS Aloja_null_campo",
-                        "cpv.Visible_Campo_pqr AS Visible_Campo",
+                        "cpv.Visible_Campo AS Visible_Campo",
                         "cpv.Obligatorio_Campo AS Obligatorio_Campo",
                         "cpv.Orden_Campos",
                         "cpv.Campo_Primari_Key as IDENTI_CAMPO",
