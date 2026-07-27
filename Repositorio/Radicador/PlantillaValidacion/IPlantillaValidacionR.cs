@@ -273,14 +273,30 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                         Data = null
                     };
                 }
+
+                if (string.IsNullOrWhiteSpace(parameterTomSelelect.NameCampoPrimary))
+                {
+                    return new AppResponse<List<rowTomSelect>>
+                    {
+                        Success = false,
+                        Message = "ERROR_CONFIG",
+                        ErrorMessage = "El campo primary key del autocomplete no esta configurado.",
+                        Data = null
+                    };
+                }
+
                 var columnas = parameterTomSelelect.CamposTomList
                     .Select(c => c.NombreCampoTomList)
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(x => x.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-                if (!columnas.Contains(parameterTomSelelect.NameCampoPrimary))
-                    columnas.Insert(0, parameterTomSelelect.NameCampoPrimary);
+                if (!columnas.Contains(parameterTomSelelect.NameCampoPrimary, StringComparer.OrdinalIgnoreCase))
+                    columnas.Insert(0, parameterTomSelelect.NameCampoPrimary.Trim());
 
                 var filtros = parameterTomSelelect.CamposTomSelect
+                    .Where(x => !string.IsNullOrWhiteSpace(x.NombreCampoTomSlect))
                     .ToDictionary(x => x.NombreCampoTomSlect, x => (object)valueAuto);
 
                 var options = new QueryOptions
