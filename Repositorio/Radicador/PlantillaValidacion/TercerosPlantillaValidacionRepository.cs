@@ -65,6 +65,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
 
     public sealed class TercerosPlantillaValidacionRepository : ITercerosPlantillaValidacionRepository
     {
+        private const string CampoTerceroExternoRadicacion = "Destinatario_Externo_id_Dest_Ext";
         private readonly IDapperCrudEngine _dapperCrudEngine;
 
         public TercerosPlantillaValidacionRepository(IDapperCrudEngine dapperCrudEngine)
@@ -708,10 +709,10 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                     var existenciaOptions = new QueryOptions
                     {
                         TableName = plantilla,
-                        Columns = new List<string> { "remit_dest_interno_id_remit_dest_int" },
+                        Columns = new List<string> { CampoTerceroExternoRadicacion },
                         Filters = new Dictionary<string, object>
                         {
-                            { "remit_dest_interno_id_remit_dest_int", idRegistro }
+                            { CampoTerceroExternoRadicacion, idRegistro }
                         },
                         Limit = 1,
                         DefaultAlias = defaultDbAlias
