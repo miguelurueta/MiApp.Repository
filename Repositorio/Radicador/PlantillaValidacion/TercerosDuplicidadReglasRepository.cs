@@ -56,6 +56,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                         "plantilla_validacion_id_plantilla_validacion AS IdPlantillaValidacion",
                         "codigo_regla AS CodigoRegla",
                         "nombre_regla AS NombreRegla",
+                        "tipo_regla AS TipoRegla",
                         "accion AS Accion",
                         "prioridad AS Prioridad",
                         "activo AS Estado"
@@ -86,6 +87,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                         IdPlantillaValidacion = x.IdPlantillaValidacion,
                         CodigoRegla = x.CodigoRegla ?? string.Empty,
                         NombreRegla = x.NombreRegla ?? string.Empty,
+                        TipoRegla = x.TipoRegla ?? string.Empty,
                         Accion = x.Accion ?? string.Empty,
                         Prioridad = x.Prioridad,
                         Estado = x.Estado
@@ -358,6 +360,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
             public int IdPlantillaValidacion { get; set; }
             public string? CodigoRegla { get; set; }
             public string? NombreRegla { get; set; }
+            public string? TipoRegla { get; set; }
             public string? Accion { get; set; }
             public int Prioridad { get; set; }
             public int Estado { get; set; }
