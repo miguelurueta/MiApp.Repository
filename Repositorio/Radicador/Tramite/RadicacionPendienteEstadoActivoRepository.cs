@@ -118,6 +118,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     "tde.nombre_gabinete_workflow AS nombre_gabinete",
                     "tde.tipo_tramite AS id_tipo_tramite",
                     "COALESCE(tde.nombre_tramite, tde.Descripcion_Doc, '') AS nombre_tramite",
+                    "CASE WHEN tde.id_ruta > 0 THEN tde.id_ruta ELSE NULL END AS id_ruta_workflow_configurada",
                     "COALESCE(spr.util_estado_pendiente_rad, 0) AS util_estado_pendiente_rad",
                     "0 AS total_activos"
                 }),
