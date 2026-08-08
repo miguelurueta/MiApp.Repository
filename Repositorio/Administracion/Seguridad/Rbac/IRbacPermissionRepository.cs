@@ -7,6 +7,7 @@ namespace MiApp.Repository.Repositorio.Administracion.Seguridad.Rbac;
 public interface IRbacPermissionRepository
 {
     Task<IReadOnlyList<EffectivePermissionDto>> GetEffectivePermissionsAsync(uint userId, string defaultAlias);
+    Task<EffectivePermissionsResolutionDto> ResolveEffectivePermissionsAsync(uint userId, string defaultAlias);
     Task<IReadOnlyList<MenuPermissionRequirementDto>> GetMenuRequirementsAsync(uint menuId, string defaultAlias);
 }
 
@@ -18,6 +19,12 @@ public sealed class RbacPermissionRepository : IRbacPermissionRepository
 
     public async Task<IReadOnlyList<EffectivePermissionDto>> GetEffectivePermissionsAsync(uint userId, string defaultAlias)
     {
+        var result = await ResolveEffectivePermissionsAsync(userId, defaultAlias);
+        return result.Permissions;
+    }
+
+    public async Task<EffectivePermissionsResolutionDto> ResolveEffectivePermissionsAsync(uint userId, string defaultAlias)
+    {
         try
         {
             var profiles = await _engine.GetAllAsync<UserProfileRow>(new QueryOptions
@@ -27,24 +34,40 @@ public sealed class RbacPermissionRepository : IRbacPermissionRepository
                 Columns = ["id_perfil AS ProfileId"],
                 Filters = new Dictionary<string, object> { ["id_Remit_Dest_Int"] = userId, ["activo"] = 1 }
             });
-            if (!profiles.Success || !profiles.Data.Any()) return [];
+            if (!profiles.Success) return Unavailable();
+            if (!profiles.Data.Any()) return Available([]);
 
             var enabledProfiles = await _engine.GetAllAsync<UserProfileRow>(Options("adm_perfil", defaultAlias, ["id_perfil AS ProfileId"], "activo", 1));
-            var enabledProfileIds = enabledProfiles.Success ? enabledProfiles.Data.Select(x => x.ProfileId).ToHashSet() : [];
+            if (!enabledProfiles.Success) return Unavailable();
+
+            var enabledProfileIds = enabledProfiles.Data.Select(x => x.ProfileId).ToHashSet();
             var activeProfiles = profiles.Data.Select(x => x.ProfileId).Where(enabledProfileIds.Contains).Distinct().ToHashSet();
-            if (activeProfiles.Count == 0) return [];
+            if (activeProfiles.Count == 0) return Available([]);
+
             var assignments = await _engine.GetAllAsync<ProfilePermissionRow>(Options("adm_perfil_permiso", defaultAlias, ["id_perfil AS ProfileId", "id_permiso AS PermissionId"], "activo", 1));
-            var permissionIds = assignments.Success
-                ? assignments.Data.Where(x => activeProfiles.Contains(x.ProfileId)).Select(x => x.PermissionId).Distinct().ToHashSet()
-                : [];
-            if (permissionIds.Count == 0) return [];
+            if (!assignments.Success) return Unavailable();
+
+            var permissionIds = assignments.Data
+                .Where(x => activeProfiles.Contains(x.ProfileId))
+                .Select(x => x.PermissionId)
+                .Distinct()
+                .ToHashSet();
+            if (permissionIds.Count == 0) return Available([]);
 
             var permissions = await _engine.GetAllAsync<PermissionRow>(Options("adm_permiso", defaultAlias, ["id_permiso AS PermissionId", "codigo AS Code"], "activo", 1));
-            return permissions.Success
-                ? permissions.Data.Where(x => permissionIds.Contains(x.PermissionId)).Select(x => new EffectivePermissionDto { Code = x.Code }).OrderBy(x => x.Code).ToList()
-                : [];
+            if (!permissions.Success) return Unavailable();
+
+            return Available(permissions.Data
+                .Where(x => permissionIds.Contains(x.PermissionId))
+                .Select(x => new EffectivePermissionDto { Code = x.Code })
+                .OrderBy(x => x.Code, StringComparer.Ordinal)
+                .ToList());
         }
-        catch { return []; }
+        catch
+        {
+            // El detalle queda fuera de este contrato para no propagar SQL ni secretos.
+            return Unavailable();
+        }
     }
 
     public async Task<IReadOnlyList<MenuPermissionRequirementDto>> GetMenuRequirementsAsync(uint menuId, string defaultAlias)
@@ -62,6 +85,8 @@ public sealed class RbacPermissionRepository : IRbacPermissionRepository
 
     private static QueryOptions Options(string table, string alias, string[] columns, string filter, object value) => new() { TableName = table, DefaultAlias = alias.Trim(), Columns = columns.ToList(), Filters = new Dictionary<string, object> { [filter] = value } };
     private static QueryOptions Options(string table, string alias, string[] columns, string[] filters, object value) => Options(table, alias, columns, filters[0], value);
+    private static EffectivePermissionsResolutionDto Available(IReadOnlyList<EffectivePermissionDto> permissions) => new() { SourceAvailable = true, Permissions = permissions };
+    private static EffectivePermissionsResolutionDto Unavailable() => new() { SourceAvailable = false, Permissions = [] };
     private sealed class UserProfileRow { public uint ProfileId { get; set; } }
     private sealed class ProfilePermissionRow { public uint ProfileId { get; set; } public uint PermissionId { get; set; } }
     private sealed class MenuPermissionRow { public uint PermissionId { get; set; } }
