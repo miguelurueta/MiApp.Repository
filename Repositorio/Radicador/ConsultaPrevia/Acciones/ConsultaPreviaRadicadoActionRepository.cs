@@ -19,6 +19,20 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Acciones
             string requestId,
             CancellationToken cancellationToken);
 
+        Task<ConsultaPreviaRadicadoReferenciasEspecialesOrigenModel?> GetReferenciasEspecialesOrigenAsync(
+            string radicado,
+            long idPlantilla,
+            string tipo,
+            string defaultDbAlias,
+            string requestId,
+            CancellationToken cancellationToken);
+
+        Task<bool> TerceroExternoExistsAsync(
+            long idTerceroExterno,
+            string defaultDbAlias,
+            string requestId,
+            CancellationToken cancellationToken);
+
         Task<ConsultaPreviaRadicadoRelacionResult> AnexarExpedienteAsync(
             ConsultaPreviaRadicadoAnexarExpedienteCommand command,
             string defaultDbAlias,
@@ -91,6 +105,77 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Acciones
             CancellationToken cancellationToken)
         {
             return await GetRadicadoAsync(radicado, defaultDbAlias, requestId, cancellationToken) != null;
+        }
+
+        public async Task<ConsultaPreviaRadicadoReferenciasEspecialesOrigenModel?> GetReferenciasEspecialesOrigenAsync(
+            string radicado,
+            long idPlantilla,
+            string tipo,
+            string defaultDbAlias,
+            string requestId,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var result = await _dapperCrudEngine.GetAllAsync<ConsultaPreviaRadicadoReferenciasEspecialesOrigenModel>(
+                new QueryOptions
+                {
+                    TableName = "rad_gestion AS r",
+                    RawSelect = string.Join(", ", new[]
+                    {
+                        "NULLIF(r.Destinatario_Externo_id_Dest_Ext, 0) AS IdTerceroExterno",
+                        "NULLIF(r.Remit_Dest_Interno_id_Remit_Dest_Int, 0) AS IdRemitenteInterno"
+                    }),
+                    SubQuery = "WHERE r.System_Plantilla_Radicado_id_Plantilla = @idPlantilla AND r.Tipo_radicado_plantilla = @tipoCodigo AND r.Consecutivo_Rad = @radicado",
+                    RawParameters = new Dictionary<string, object>
+                    {
+                        ["idPlantilla"] = idPlantilla,
+                        ["tipoCodigo"] = tipo.Equals("saliente", StringComparison.OrdinalIgnoreCase) ? 2 : 1,
+                        ["radicado"] = radicado
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                });
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? result?.Message ?? "No fue posible consultar las referencias especiales del radicado.");
+            }
+
+            return result.Data?.FirstOrDefault();
+        }
+
+        public async Task<bool> TerceroExternoExistsAsync(
+            long idTerceroExterno,
+            string defaultDbAlias,
+            string requestId,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var result = await _dapperCrudEngine.GetAllAsync<ConsultaPreviaRadicadoReferenciaExisteRow>(
+                new QueryOptions
+                {
+                    TableName = "destinatario_externo",
+                    RawSelect = "1 AS Existe",
+                    Filters = new Dictionary<string, object>
+                    {
+                        ["id_Dest_Ext"] = idTerceroExterno
+                    },
+                    Limit = 1,
+                    DefaultAlias = defaultDbAlias
+                });
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (result == null || !result.Success)
+            {
+                throw new InvalidOperationException(result?.ErrorMessage ?? result?.Message ?? "No fue posible validar el tercero externo.");
+            }
+
+            return result.Data?.Any() == true;
         }
 
         public async Task<ConsultaPreviaRadicadoRelacionResult> AnexarExpedienteAsync(
@@ -399,6 +484,11 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Acciones
         private sealed class ConsultaPreviaRadicadoCountRow
         {
             public int Total { get; set; }
+        }
+
+        private sealed class ConsultaPreviaRadicadoReferenciaExisteRow
+        {
+            public int Existe { get; set; }
         }
     }
 }
