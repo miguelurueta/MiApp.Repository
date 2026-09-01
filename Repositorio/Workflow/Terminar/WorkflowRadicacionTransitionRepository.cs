@@ -59,13 +59,14 @@ public sealed class WorkflowRadicacionTransitionRepository : IWorkflowRadicacion
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(topology);
-        ArgumentNullException.ThrowIfNull(transition);
         ArgumentNullException.ThrowIfNull(scope);
 
         if (!topology.RequiresRadicacionUpdate)
         {
             return WorkflowRadicacionUpdateResolution.NotRequired;
         }
+
+        ArgumentNullException.ThrowIfNull(transition);
 
         if (!topology.IsSingleConnectionEligible
             || string.IsNullOrWhiteSpace(topology.RadicacionAlias)
