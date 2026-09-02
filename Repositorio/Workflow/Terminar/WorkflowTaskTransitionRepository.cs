@@ -161,6 +161,7 @@ public sealed class MySqlWorkflowTaskTransitionStore : IWorkflowTaskTransitionSt
                 ID_USUARIO_WORKFLOW_FLUJO_TRABAJO AS FlowWorkflowUserId
             FROM estados_tarea_workflow
             WHERE Inicio_Tareas_Workflow_id_Tarea = @TaskId
+              AND FECHA_SELECCION IS NOT NULL
               AND FECHA_FIN IS NULL
               AND ESTADO_TAREA = @ActiveTaskState
             ORDER BY id_Estado DESC
