@@ -11,7 +11,8 @@ public enum WorkflowTopologyFailure
     UnsupportedEngine = 1,
     AliasUnavailable = 2,
     InvalidConnectionConfiguration = 3,
-    DifferentMySqlInstance = 4,
+    DifferentTransactionDomain = 4,
+    DifferentMySqlInstance = DifferentTransactionDomain,
     SchemaContractUnavailable = 5,
     CrossSchemaPrivilegeUnavailable = 6
 }
@@ -53,29 +54,30 @@ public interface IWorkflowAtomicTopologyGate
 
 /// <summary>
 /// Resolves only server-trusted aliases and verifies that AtomicRequired can use
-/// one MySQL connection. It never accepts schemas or connection strings from HTTP.
+/// one provider-selected connection. It never accepts schemas or connection strings from HTTP.
 /// </summary>
 public sealed class WorkflowAtomicTopologyGate : IWorkflowAtomicTopologyGate
 {
     private readonly IConfiguration _configuration;
     private readonly IWorkflowTopologyMetadataReader _metadataReader;
+    private readonly IWorkflowDatabaseDialect _dialect;
 
     public WorkflowAtomicTopologyGate(
         IConfiguration configuration,
-        IWorkflowTopologyMetadataReader metadataReader)
+        IWorkflowTopologyMetadataReader metadataReader,
+        IWorkflowDatabaseDialect dialect)
     {
         _configuration = configuration;
         _metadataReader = metadataReader;
+        _dialect = dialect;
     }
 
     public async Task<WorkflowTopologyGateResult> ResolveAsync(
         TrustedWorkflowTopologyRequest request,
         CancellationToken cancellationToken)
     {
-        if (!string.Equals(_configuration["DbEngine"], "mysql", StringComparison.OrdinalIgnoreCase))
-        {
+        if (!string.Equals(_configuration["DbEngine"]?.Trim(), _dialect.EngineName, StringComparison.OrdinalIgnoreCase))
             return WorkflowTopologyGateResult.Reject(WorkflowTopologyFailure.UnsupportedEngine);
-        }
 
         if (string.IsNullOrWhiteSpace(request.WorkflowAlias)
             || (request.RequiresRadicacionUpdate && string.IsNullOrWhiteSpace(request.RadicacionAlias)))
@@ -83,49 +85,22 @@ public sealed class WorkflowAtomicTopologyGate : IWorkflowAtomicTopologyGate
             return WorkflowTopologyGateResult.Reject(WorkflowTopologyFailure.AliasUnavailable);
         }
 
-        var radicacionConnectionString = string.Empty;
-
-        if (!TryGetMySqlConnectionString(request.WorkflowAlias, out var workflowConnectionString)
+        if (!TryGetConnectionString(request.WorkflowAlias, out var workflowConnectionString)
             || (request.RequiresRadicacionUpdate
-                && !TryGetMySqlConnectionString(request.RadicacionAlias!, out radicacionConnectionString)))
+                && !TryGetConnectionString(request.RadicacionAlias!, out _)))
         {
             return WorkflowTopologyGateResult.Reject(WorkflowTopologyFailure.AliasUnavailable);
         }
 
         try
         {
-            var workflowBuilder = new MySqlConnectionStringBuilder(workflowConnectionString);
-            var workflowEndpoint = ToEndpoint(workflowBuilder);
-            var workflowSchema = RequireSchema(workflowBuilder);
-
-            MySqlConnectionStringBuilder? radicacionBuilder = null;
-            MySqlEndpointIdentity? radicacionEndpoint = null;
-            string? radicacionSchema = null;
-
+            string? radicacionConnectionString = null;
             if (request.RequiresRadicacionUpdate)
-            {
-                radicacionBuilder = new MySqlConnectionStringBuilder(radicacionConnectionString);
-                radicacionEndpoint = ToEndpoint(radicacionBuilder);
-                radicacionSchema = RequireSchema(radicacionBuilder);
-
-                if (!workflowEndpoint.IsSameInstance(radicacionEndpoint))
-                {
-                    return WorkflowTopologyGateResult.Reject(WorkflowTopologyFailure.DifferentMySqlInstance);
-                }
-            }
-
-            var unverifiedTopology = new WorkflowAtomicTopology(
-                request.WorkflowAlias,
-                workflowSchema,
-                workflowEndpoint,
-                request.RadicacionAlias,
-                radicacionSchema,
-                radicacionEndpoint,
-                request.RequiresRadicacionUpdate,
-                WorkflowTableIsInnoDb: false,
-                RadicacionTableIsInnoDb: false,
-                HasCrossSchemaWritePrivilege: false,
-                IdempotencySchemaContractSatisfied: false);
+                TryGetConnectionString(request.RadicacionAlias!, out radicacionConnectionString);
+            var resolution = _dialect.CreateUnverifiedTopology(
+                request, workflowConnectionString, radicacionConnectionString);
+            if (!resolution.IsEligible || resolution.Topology is null) return resolution;
+            var unverifiedTopology = resolution.Topology;
 
             var metadata = await _metadataReader.ReadAsync(
                 workflowConnectionString,
@@ -166,10 +141,10 @@ public sealed class WorkflowAtomicTopologyGate : IWorkflowAtomicTopologyGate
         }
     }
 
-    private bool TryGetMySqlConnectionString(string alias, out string connectionString)
+    private bool TryGetConnectionString(string alias, out string connectionString)
     {
         connectionString = string.Empty;
-        var expectedName = $"MySqlConnection_{alias}";
+        var expectedName = _dialect.GetConnectionStringName(alias);
 
         var setting = _configuration
             .GetSection("ConnectionStrings")
@@ -185,25 +160,6 @@ public sealed class WorkflowAtomicTopologyGate : IWorkflowAtomicTopologyGate
         return true;
     }
 
-    private static MySqlEndpointIdentity ToEndpoint(MySqlConnectionStringBuilder builder)
-    {
-        if (string.IsNullOrWhiteSpace(builder.Server) || builder.Port == 0)
-        {
-            throw new ArgumentException("A MySQL endpoint is required.");
-        }
-
-        return new MySqlEndpointIdentity(builder.Server, builder.Port, "mysql");
-    }
-
-    private static string RequireSchema(MySqlConnectionStringBuilder builder)
-    {
-        if (string.IsNullOrWhiteSpace(builder.Database))
-        {
-            throw new ArgumentException("A configured schema is required.");
-        }
-
-        return builder.Database;
-    }
 }
 
 /// <summary>
@@ -322,7 +278,25 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
               AND ((table_schema = @WorkflowSchema AND table_name IN @WorkflowTables)
                 OR (@RequiresRadicacionUpdate = 1
                     AND table_schema = @RadicacionSchema
-                    AND table_name = @RadicacionTable));
+                    AND table_name = @RadicacionTable))
+            UNION ALL
+            SELECT table_schema AS SchemaName, '*' AS TableName, privilege_type AS Privilege
+            FROM information_schema.schema_privileges
+            WHERE grantee = CONCAT(
+                "'", REPLACE(SUBSTRING_INDEX(CURRENT_USER(), '@', 1), "'", "''"),
+                "'@'",
+                REPLACE(SUBSTRING_INDEX(CURRENT_USER(), '@', -1), "'", "''"),
+                "'")
+              AND (table_schema = @WorkflowSchema
+                OR (@RequiresRadicacionUpdate = 1 AND table_schema = @RadicacionSchema))
+            UNION ALL
+            SELECT '*' AS SchemaName, '*' AS TableName, privilege_type AS Privilege
+            FROM information_schema.user_privileges
+            WHERE grantee = CONCAT(
+                "'", REPLACE(SUBSTRING_INDEX(CURRENT_USER(), '@', 1), "'", "''"),
+                "'@'",
+                REPLACE(SUBSTRING_INDEX(CURRENT_USER(), '@', -1), "'", "''"),
+                "'");
             """,
             new
             {
@@ -355,12 +329,15 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
         string schema,
         string table,
         string privilege) => rows.Any(row =>
-            string.Equals(row.SchemaName, schema, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(row.TableName, table, StringComparison.OrdinalIgnoreCase)
+            (string.Equals(row.SchemaName, schema, StringComparison.OrdinalIgnoreCase) || row.SchemaName == "*")
+            && (string.Equals(row.TableName, table, StringComparison.OrdinalIgnoreCase) || row.TableName == "*")
             && (string.Equals(row.Privilege, privilege, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(row.Privilege, "ALL PRIVILEGES", StringComparison.OrdinalIgnoreCase)));
 
     private sealed record TableEngineRow(string SchemaName, string TableName, string? Engine);
-    private sealed record IndexColumnRow(string IndexName, string ColumnName, int Sequence, int NonUnique);
+    // MySQL exposes SEQ_IN_INDEX as UNSIGNED INT and NON_UNIQUE as BIGINT in
+    // information_schema.statistics; keep the projection type-compatible with
+    // the provider so Dapper can materialize physical metadata reliably.
+    private sealed record IndexColumnRow(string IndexName, string ColumnName, uint Sequence, long NonUnique);
     private sealed record TablePrivilegeRow(string SchemaName, string TableName, string Privilege);
 }

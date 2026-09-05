@@ -47,6 +47,14 @@ public interface IWorkflowTaskTransitionStore
         CancellationToken cancellationToken);
 }
 
+public interface IWorkflowTaskLockReader
+{
+    Task<IReadOnlyList<WorkflowLockedActiveTask>> LockActiveAsync(
+        long taskId,
+        WorkflowTransitionScope scope,
+        CancellationToken cancellationToken);
+}
+
 public interface IWorkflowTaskTransitionRepository
 {
     Task<WorkflowTaskLockResult> LockActiveAsync(
@@ -139,7 +147,7 @@ public sealed class WorkflowTaskTransitionRepository : IWorkflowTaskTransitionRe
 /// MySQL/Dapper implementation of the task lock and conditional close. Both
 /// commands receive the shared transaction and never open a connection.
 /// </summary>
-public sealed class MySqlWorkflowTaskTransitionStore : IWorkflowTaskTransitionStore
+public sealed class MySqlWorkflowTaskLockReader : IWorkflowTaskLockReader
 {
     private const int ActiveTaskState = 0;
 
@@ -175,26 +183,4 @@ public sealed class MySqlWorkflowTaskTransitionStore : IWorkflowTaskTransitionSt
         return rows.ToArray();
     }
 
-    public Task<int> CloseAsync(
-        WorkflowLockedActiveTask task,
-        WorkflowTransitionScope scope,
-        CancellationToken cancellationToken) =>
-        scope.Connection.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE estados_tarea_workflow
-            SET FECHA_FIN = @CompletedAt
-            WHERE id_Estado = @StateId
-              AND Inicio_Tareas_Workflow_id_Tarea = @TaskId
-              AND FECHA_FIN IS NULL
-              AND ESTADO_TAREA = @ActiveTaskState;
-            """,
-            new
-            {
-                task.StateId,
-                task.TaskId,
-                CompletedAt = DateTime.UtcNow,
-                ActiveTaskState
-            },
-            scope.Transaction,
-            cancellationToken: cancellationToken));
 }

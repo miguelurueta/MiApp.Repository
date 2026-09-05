@@ -2,7 +2,6 @@ using System.Data;
 using System.Text.Json;
 using Dapper;
 using MiApp.Models.Models.Workflow.Terminar;
-using MySql.Data.MySqlClient;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
 
@@ -35,6 +34,14 @@ public interface IWorkflowIdempotencyStore
         WorkflowPayloadHash payloadHash,
         long closedStateId,
         CompleteWorkflowTaskResult canonicalResult,
+        WorkflowTransitionScope scope,
+        CancellationToken cancellationToken);
+}
+
+public interface IWorkflowIdempotencyLockReader
+{
+    Task<WorkflowIdempotencyStoredRecord?> ReadForUpdateAsync(
+        WorkflowIdempotencyKey key,
         WorkflowTransitionScope scope,
         CancellationToken cancellationToken);
 }
@@ -170,72 +177,15 @@ public sealed class WorkflowIdempotencyRepository : IWorkflowIdempotencyReposito
 /// MySQL/Dapper persistence for D-05. Table and column names are a verified
 /// server-side schema contract; values are always parameterized.
 /// </summary>
-public sealed class MySqlWorkflowIdempotencyStore : IWorkflowIdempotencyStore
+public sealed class MySqlWorkflowIdempotencyLockReader : IWorkflowIdempotencyLockReader
 {
     private const string ReservedState = "RESERVED";
     private const string CompletedState = "COMPLETED";
-    private const string CompletedResultCode = "WORKFLOW_TERMINATION_COMPLETED";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
-
-    public async Task<long?> TryReserveAsync(
-        WorkflowIdempotencyKey key,
-        WorkflowPayloadHash payloadHash,
-        WorkflowTransitionScope scope,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var affectedRows = await scope.Connection.ExecuteAsync(new CommandDefinition(
-                """
-                INSERT INTO workflow_terminaciones_idempotencia
-                (
-                    inicio_tareas_workflow_id_tarea,
-                    id_usuario_workflow,
-                    operacion,
-                    client_request_id,
-                    payload_hash,
-                    estado,
-                    fecha_creacion,
-                    fecha_actualizacion,
-                    fecha_expiracion
-                )
-                VALUES
-                (
-                    @TaskId,
-                    @WorkflowUserId,
-                    @Operation,
-                    @ClientRequestId,
-                    @PayloadHash,
-                    @State,
-                    @CreatedAt,
-                    @CreatedAt,
-                    @ExpiresAt
-                );
-                """,
-                CreateReservationParameters(key, payloadHash),
-                scope.Transaction,
-                cancellationToken: cancellationToken)).ConfigureAwait(false);
-
-            if (affectedRows != 1)
-            {
-                throw new InvalidOperationException(
-                    "The idempotency reservation must affect exactly one record.");
-            }
-
-            return await scope.Connection.QuerySingleAsync<long>(new CommandDefinition(
-                "SELECT LAST_INSERT_ID();",
-                transaction: scope.Transaction,
-                cancellationToken: cancellationToken)).ConfigureAwait(false);
-        }
-        catch (MySqlException exception) when (exception.Number == 1062)
-        {
-            return null;
-        }
-    }
 
     public async Task<WorkflowIdempotencyStoredRecord?> ReadForUpdateAsync(
         WorkflowIdempotencyKey key,
@@ -275,68 +225,6 @@ public sealed class MySqlWorkflowIdempotencyStore : IWorkflowIdempotencyStore
             new WorkflowPayloadHash(row.PayloadHash),
             state,
             canonicalResult);
-    }
-
-    public Task<int> CompleteAsync(
-        long recordId,
-        WorkflowPayloadHash payloadHash,
-        long closedStateId,
-        CompleteWorkflowTaskResult canonicalResult,
-        WorkflowTransitionScope scope,
-        CancellationToken cancellationToken)
-    {
-        var updatedAt = DateTime.UtcNow;
-        var parameters = new
-        {
-            RecordId = recordId,
-            PayloadHash = payloadHash.Value,
-            ClosedStateId = closedStateId,
-            SuccessorTaskId = canonicalResult.SuccessorTaskId,
-            AuditLogId = canonicalResult.AuditLogId,
-            canonicalResult.RadicacionUpdated,
-            State = CompletedState,
-            ResultCode = CompletedResultCode,
-            CanonicalResult = JsonSerializer.Serialize(canonicalResult, JsonOptions),
-            UpdatedAt = updatedAt,
-            ReservedState
-        };
-
-        return scope.Connection.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE workflow_terminaciones_idempotencia
-            SET estado = @State,
-                id_estado_cerrado = @ClosedStateId,
-                id_tarea_sucesora = @SuccessorTaskId,
-                id_log_workflow = @AuditLogId,
-                radicacion_actualizada = @RadicacionUpdated,
-                codigo_resultado = @ResultCode,
-                resultado_canonico = @CanonicalResult,
-                fecha_actualizacion = @UpdatedAt
-            WHERE id_terminacion_idempotencia = @RecordId
-              AND payload_hash = @PayloadHash
-              AND estado = @ReservedState;
-            """,
-            parameters,
-            scope.Transaction,
-            cancellationToken: cancellationToken));
-    }
-
-    private static object CreateReservationParameters(
-        WorkflowIdempotencyKey key,
-        WorkflowPayloadHash payloadHash)
-    {
-        var createdAt = DateTime.UtcNow;
-        return new
-        {
-            key.TaskId,
-            key.WorkflowUserId,
-            Operation = (int)key.Operation,
-            key.ClientRequestId,
-            PayloadHash = payloadHash.Value,
-            State = ReservedState,
-            CreatedAt = createdAt,
-            ExpiresAt = createdAt.AddDays(1)
-        };
     }
 
     private static object CreateKeyParameters(WorkflowIdempotencyKey key) => new

@@ -34,12 +34,16 @@ public interface IWorkflowTransitionUnitOfWork
 /// Internal transactional resource contract. It keeps the unit of work testable
 /// without substituting the production MySqlConnection/MySqlTransaction pair.
 /// </summary>
-public interface IWorkflowMySqlTransactionSession : IAsyncDisposable
+public interface IWorkflowTransactionSession : IAsyncDisposable
 {
     IDbConnection Connection { get; }
     IDbTransaction Transaction { get; }
     Task CommitAsync(CancellationToken cancellationToken);
     Task RollbackAsync(CancellationToken cancellationToken);
+}
+
+public interface IWorkflowMySqlTransactionSession : IWorkflowTransactionSession
+{
 }
 
 public interface IWorkflowMySqlTransactionSessionFactory

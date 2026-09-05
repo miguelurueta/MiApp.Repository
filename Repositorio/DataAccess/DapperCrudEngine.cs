@@ -26,7 +26,14 @@ namespace MiApp.Repository.DataAccess
         QueryOptions CreateQuery();
        
     }
-    public class DapperCrudEngine : IDapperCrudEngine
+    public interface IDapperCrudTransactionalEngine
+    {
+        Task<QueryResult<long>> InsertLongBeginTransV2Async(QueryOptions option, IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken);
+        Task<QueryResult<int>> InsertExactBeginTransV2Async(QueryOptions option, IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken);
+        Task<QueryResult<bool>> UpdateExactBeginTransV2Async(QueryOptions option, IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken);
+    }
+
+    public class DapperCrudEngine : IDapperCrudEngine, IDapperCrudTransactionalEngine
     {
         public IDbConnectionFactory DBconexion { get; set; }
         public QueryOptions _QueryOptions { get; set; } = new QueryOptions();
@@ -35,6 +42,156 @@ namespace MiApp.Repository.DataAccess
         public DapperCrudEngine(IDbConnectionFactory _DB)
         {
             DBconexion = _DB;
+        }
+
+        public Task<QueryResult<long>> InsertLongBeginTransV2Async(
+            QueryOptions option, IDbConnection connection, IDbTransaction transaction,
+            CancellationToken cancellationToken) =>
+            InsertTransactionalV2Async(option, connection, transaction, returnIdentity: true, cancellationToken);
+
+        public async Task<QueryResult<int>> InsertExactBeginTransV2Async(
+            QueryOptions option, IDbConnection connection, IDbTransaction transaction,
+            CancellationToken cancellationToken)
+        {
+            var result = new QueryResult<int>();
+            try
+            {
+                var (sql, parameters, _) = BuildInsertV2(option, connection, returnIdentity: false);
+                ValidateTransaction(connection, transaction);
+                var rows = await connection.ExecuteAsync(new CommandDefinition(sql, parameters, transaction, cancellationToken: cancellationToken));
+                SetSuccess(result, rows, new[] { rows });
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { SetFailure(result, ex); }
+            return result;
+        }
+
+        public async Task<QueryResult<bool>> UpdateExactBeginTransV2Async(
+            QueryOptions option, IDbConnection connection, IDbTransaction transaction,
+            CancellationToken cancellationToken)
+        {
+            var result = new QueryResult<bool>();
+            try
+            {
+                ValidateTransaction(connection, transaction);
+                if (option.UpdateValues.Count == 0) throw new ArgumentException("UpdateValues es obligatorio.");
+                if (option.Filters.Count == 0 && option.NullFilters.Count == 0 && option.NotNullFilters.Count == 0)
+                    throw new ArgumentException("Se requiere al menos un filtro.");
+                var provider = ResolveProvider(connection);
+                var parameters = new DynamicParameters();
+                var set = string.Join(",", option.UpdateValues.Select(value =>
+                {
+                    parameters.Add($"upd_{value.Key}", value.Value);
+                    return $"{QuoteStrict(value.Key, provider)}=@upd_{value.Key}";
+                }));
+                var predicates = option.Filters.Select(filter =>
+                {
+                    parameters.Add($"f_{filter.Key}", filter.Value);
+                    return $"{QuoteStrict(filter.Key, provider)}=@f_{filter.Key}";
+                }).Concat(option.NullFilters.Select(column => $"{QuoteStrict(column, provider)} IS NULL"))
+                  .Concat(option.NotNullFilters.Select(column => $"{QuoteStrict(column, provider)} IS NOT NULL"));
+                var sql = $"UPDATE {QuoteStrict(option.TableName, provider)} SET {set} WHERE {string.Join(" AND ", predicates)}";
+                var rows = await connection.ExecuteAsync(new CommandDefinition(sql, parameters, transaction, cancellationToken: cancellationToken));
+                SetSuccess(result, rows, new[] { rows > 0 });
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { SetFailure(result, ex); }
+            return result;
+        }
+
+        private async Task<QueryResult<long>> InsertTransactionalV2Async(
+            QueryOptions option, IDbConnection connection, IDbTransaction transaction,
+            bool returnIdentity, CancellationToken cancellationToken)
+        {
+            var result = new QueryResult<long>();
+            try
+            {
+                ValidateTransaction(connection, transaction);
+                var (sql, parameters, provider) = BuildInsertV2(option, connection, returnIdentity);
+                var identitySql = provider switch
+                {
+                    "mysql" or "mariadb" => "; SELECT LAST_INSERT_ID();",
+                    "sqlserver" => "; SELECT CAST(SCOPE_IDENTITY() AS BIGINT);",
+                    "postgresql" => $" RETURNING {QuoteStrict(option.IdentityColumn, provider)};",
+                    _ => throw new NotSupportedException($"Proveedor no soportado: {provider}")
+                };
+                var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(sql + identitySql, parameters, transaction, cancellationToken: cancellationToken));
+                SetSuccess(result, id > 0 ? 1 : 0, new[] { id });
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { SetFailure(result, ex); }
+            return result;
+        }
+
+        private (string Sql, DynamicParameters Parameters, string Provider) BuildInsertV2(
+            QueryOptions option, IDbConnection connection, bool returnIdentity)
+        {
+            if (option.CampoParameterRegla.Count == 0 || option.ReglasValidacionCampo.Count == 0)
+                throw new ArgumentException("Campos y valores son obligatorios.");
+            if (returnIdentity && string.IsNullOrWhiteSpace(option.IdentityColumn))
+                throw new ArgumentException("IdentityColumn es obligatorio.");
+            var provider = ResolveProvider(connection);
+            var columns = string.Join(",", option.CampoParameterRegla.Select(field => QuoteStrict(field.Nombre, provider)));
+            var values = string.Join(",", option.CampoParameterRegla.Select(field => "@" + field.Nombre));
+            return ($"INSERT INTO {QuoteStrict(option.TableName, provider)} ({columns}) VALUES ({values})",
+                new DynamicParameters(option.ReglasValidacionCampo), provider);
+        }
+
+        private string ResolveProvider(IDbConnection connection)
+        {
+            var configured = DBconexion.ProviderBsd().Trim().ToLowerInvariant();
+            var actual = connection.GetType().FullName switch
+            {
+                "MySql.Data.MySqlClient.MySqlConnection" => "mysql",
+                "Microsoft.Data.SqlClient.SqlConnection" => "sqlserver",
+                "Npgsql.NpgsqlConnection" => "postgresql",
+                _ => configured
+            };
+            if (configured == "mariadb" && actual == "mysql") actual = "mariadb";
+            if (!string.Equals(configured, actual, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("La conexión no corresponde al proveedor configurado.");
+            return configured;
+        }
+
+        private static void ValidateTransaction(IDbConnection connection, IDbTransaction transaction)
+        {
+            if (connection.State != ConnectionState.Open) throw new InvalidOperationException("La conexión debe estar abierta.");
+            if (transaction.Connection is not null && !ReferenceEquals(transaction.Connection, connection))
+                throw new InvalidOperationException("La transacción no pertenece a la conexión recibida.");
+        }
+
+        private static string QuoteStrict(string identifier, string provider)
+        {
+            if (string.IsNullOrWhiteSpace(identifier) || !Regex.IsMatch(identifier, @"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"))
+                throw new ArgumentException("Identificador SQL inválido.", nameof(identifier));
+            return string.Join(".", identifier.Split('.').Select(part => provider switch
+            {
+                "mysql" or "mariadb" => $"`{part}`",
+                "sqlserver" => $"[{part}]",
+                "postgresql" => $"\"{part}\"",
+                _ => throw new NotSupportedException($"Proveedor no soportado: {provider}")
+            }));
+        }
+
+        private static void SetSuccess<T>(QueryResult<T> result, int rows, IEnumerable<T> data)
+        {
+            result.Data = data; result.TotalRecords = rows; result.Success = true;
+            result.ErrorCode = 0; result.ErrorKind = DatabaseErrorKind.None;
+            result.Message = result.ErrorMessage = "YES";
+        }
+
+        private static void SetFailure<T>(QueryResult<T> result, Exception exception)
+        {
+            result.Data = Enumerable.Empty<T>(); result.TotalRecords = 0; result.Success = false;
+            result.ErrorCode = 500; result.ErrorKind = Classify(exception);
+            result.Message = result.ErrorMessage = "La operación transaccional no pudo completarse.";
+        }
+
+        private static DatabaseErrorKind Classify(Exception exception)
+        {
+            var number = exception.GetType().GetProperty("Number")?.GetValue(exception);
+            return number is int value && value is 1062 or 2601 or 2627
+                ? DatabaseErrorKind.DuplicateKey : DatabaseErrorKind.Unexpected;
         }
         
         public async Task<QueryResult<T>> GetAllAsync<T>(QueryOptions _Option) where T : class
@@ -1652,7 +1809,15 @@ namespace MiApp.Repository.DataAccess
         public string SqlGeneral { get; set; } = string.Empty;
         public string Message { get; set; } = string.Empty;
         public bool Success { get; set; }
+        public DatabaseErrorKind ErrorKind { get; set; }
         public List<ValidationError> ValidationErrors { get; set; } = new List<ValidationError>();
+    }
+
+    public enum DatabaseErrorKind
+    {
+        None = 0,
+        DuplicateKey = 1,
+        Unexpected = 2
     }
 
     public class AdvancedFilterCondition
@@ -1732,6 +1897,9 @@ namespace MiApp.Repository.DataAccess
         public string DefaultAlias { get; set; } = string.Empty;
         public QueryLockMode LockMode { get; set; } = QueryLockMode.None;
         public Dictionary<string, object?> UpdateValues { get; set; } = new Dictionary<string, object?>();
+        public List<string> NullFilters { get; set; } = new List<string>();
+        public List<string> NotNullFilters { get; set; } = new List<string>();
+        public string IdentityColumn { get; set; } = string.Empty;
     }
 
     public enum QueryLockMode
