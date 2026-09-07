@@ -38,13 +38,14 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
             ["r.consecutivo_radicado"] = radicado.Trim()
         };
         if (!string.IsNullOrWhiteSpace(tipo))
-            filters["t.tipo_tramite_entrante_saliente"] = tipo.Trim().ToLowerInvariant();
+            filters["t.tipo_tramite_entrante_saliente"] =
+                string.Equals(tipo.Trim(), "entrante", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
 
         var result = await crud.GetAllAsync<RadicacionRow>(new QueryOptions
         {
             DefaultAlias = defaultAlias.Trim(),
             TableName = "ra_rad_estados_modulo_radicacion r",
-            RawSelect = "r.consecutivo_radicado AS Radicado, t.tipo_tramite_entrante_saliente AS Tipo, t.nombre_gabinete_workflow AS NombreGabinete, r.id_tarea_workflow AS IdTareaWorkflow",
+            RawSelect = "r.consecutivo_radicado AS Radicado, CASE t.tipo_tramite_entrante_saliente WHEN 1 THEN 'entrante' WHEN 2 THEN 'saliente' ELSE NULL END AS Tipo, t.nombre_gabinete_workflow AS NombreGabinete, r.id_tarea_workflow AS IdTareaWorkflow",
             Joins = ["INNER JOIN tipo_doc_entrante t ON t.id_Tipo_Doc_Entrante = r.tipo_doc_entrante_id_Tipo_Doc_Entrante"],
             Filters = filters
         }).ConfigureAwait(false);
@@ -75,7 +76,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         {
             DefaultAlias = documentAlias.Trim(),
             TableName = "detalle_gabienete",
-            Columns = ["CAMPO AS CampoRadicado"],
+            RawSelect = "CAST(CAMPO AS CHAR) AS CampoRadicado",
             Filters = new() { ["GABINETE"] = nombreGabinete.Trim(), ["CAMPO_RADICADO"] = 1 },
             Limit = 2
         }, cancellationToken).ConfigureAwait(false);
@@ -100,7 +101,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         var routes = await QueryAsync<RouteRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias.Trim(), TableName = "rutas_workflow",
-            Columns = ["Nombre_Ruta AS RouteName"], Filters = new() { ["id_Ruta"] = idRutaWorkflow }, Limit = 2
+            RawSelect = "CAST(Nombre_Ruta AS CHAR) AS RouteName", Filters = new() { ["id_Ruta"] = idRutaWorkflow }, Limit = 2
         }, cancellationToken).ConfigureAwait(false);
         if (routes.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
         if (routes.Length != 1 || !SafeIdentifier.IsMatch(routes[0].RouteName ?? string.Empty))
@@ -121,7 +122,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         var cabinets = await QueryAsync<CabinetRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias.Trim(), TableName = "configuracion_gabinete",
-            Columns = ["Nombre_Gabinete AS NombreGabinete"],
+            RawSelect = "CAST(Nombre_Gabinete AS CHAR) AS NombreGabinete",
             Filters = new() { ["id_Gabinete"] = tasks[0].IdGabinete }, Limit = 2
         }, cancellationToken).ConfigureAwait(false);
         if (cabinets.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
