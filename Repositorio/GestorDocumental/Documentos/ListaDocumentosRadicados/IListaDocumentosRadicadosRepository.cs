@@ -1,6 +1,7 @@
 ﻿using System.Text.RegularExpressions;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.GestorDocumental.Documentos.ListaDocumentosRadicados;
+using MiApp.Models.Models.GestorDocumental.ContextoDocumental;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Repository.DataAccess;
 
@@ -19,11 +20,6 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
         private static readonly HashSet<string> SortWhitelist = new(StringComparer.OrdinalIgnoreCase)
         {
             "ID", "DBT", "PAG", "TIPODOCUMENTO", "ESTADO_FIRMA_DIGITAL", "ENLASE"
-        };
-
-        private static readonly HashSet<string> CampoRadicadoWhitelist = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "RADICADO", "ENLASE"
         };
 
         private static readonly HashSet<string> FilterWhitelist = new(StringComparer.OrdinalIgnoreCase)
@@ -78,7 +74,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
                 }
 
                 var campoRadicado = request.CampoRadicado.Trim().ToUpperInvariant();
-                if (!CampoRadicadoWhitelist.Contains(campoRadicado))
+                if (!ContextoDocumentalPolicyCatalog.IsAllowedRadicadoField(campoRadicado))
                 {
                     return Validation("CampoRadicado", "CampoRadicado invalido");
                 }
