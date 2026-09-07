@@ -1,0 +1,162 @@
+using MiApp.Models.Models.GestorDocumental.ContextoDocumental;
+using MiApp.Repository.DataAccess;
+using System.Text.RegularExpressions;
+
+namespace MiApp.Repository.Repositorio.GestorDocumental.ContextoDocumental;
+
+public enum ContextoDocumentalQueryStatus { Ready, NotFound, Ambiguous, InvalidConfiguration, WorkflowMismatch }
+
+public sealed record ContextoDocumentalQueryResult(
+    ContextoDocumentalQueryStatus Status,
+    IReadOnlyList<ContextoDocumentalCandidate> Candidates);
+
+public interface IContextoDocumentalRepository
+{
+    Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
+        string radicado, string? tipo, string defaultAlias, CancellationToken cancellationToken);
+    Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
+        string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
+        string documentAlias, CancellationToken cancellationToken);
+    Task<string?> ResolveCampoRadicadoAsync(
+        string nombreGabinete, string documentAlias, CancellationToken cancellationToken);
+}
+
+public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : IContextoDocumentalRepository
+{
+    private static readonly Regex SafeIdentifier = new(
+        "^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    public async Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
+        string radicado, string? tipo, string defaultAlias, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(radicado);
+        ArgumentException.ThrowIfNullOrWhiteSpace(defaultAlias);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var filters = new Dictionary<string, object>
+        {
+            ["r.consecutivo_radicado"] = radicado.Trim()
+        };
+        if (!string.IsNullOrWhiteSpace(tipo))
+            filters["t.tipo_tramite_entrante_saliente"] = tipo.Trim().ToLowerInvariant();
+
+        var result = await crud.GetAllAsync<RadicacionRow>(new QueryOptions
+        {
+            DefaultAlias = defaultAlias.Trim(),
+            TableName = "ra_rad_estados_modulo_radicacion r",
+            RawSelect = "r.consecutivo_radicado AS Radicado, t.tipo_tramite_entrante_saliente AS Tipo, t.nombre_gabinete_workflow AS NombreGabinete, r.id_tarea_workflow AS IdTareaWorkflow",
+            Joins = ["INNER JOIN tipo_doc_entrante t ON t.id_Tipo_Doc_Entrante = r.tipo_doc_entrante_id_Tipo_Doc_Entrante"],
+            Filters = filters
+        }).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!result.Success) throw new InvalidOperationException("Document context query failed.");
+
+        var rows = result.Data?.ToArray() ?? [];
+        if (rows.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
+        var candidates = rows.Select(x => new ContextoDocumentalCandidate
+        {
+            Radicado = x.Radicado?.Trim() ?? string.Empty,
+            Tipo = x.Tipo?.Trim().ToLowerInvariant(),
+            NombreGabinete = x.NombreGabinete?.Trim() ?? string.Empty,
+            IdTareaWorkflow = x.IdTareaWorkflow,
+            BusinessKey = x.Radicado?.Trim() ?? string.Empty
+        }).ToArray();
+        var distinct = candidates.Select(x => $"{x.Radicado}|{x.Tipo}|{x.NombreGabinete}|{x.IdTareaWorkflow}")
+            .Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        return new(distinct == 1 ? ContextoDocumentalQueryStatus.Ready : ContextoDocumentalQueryStatus.Ambiguous, candidates);
+    }
+
+    public async Task<string?> ResolveCampoRadicadoAsync(
+        string nombreGabinete, string documentAlias, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nombreGabinete);
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentAlias);
+        var rows = await QueryAsync<FieldRow>(new QueryOptions
+        {
+            DefaultAlias = documentAlias.Trim(),
+            TableName = "detalle_gabienete",
+            Columns = ["CAMPO AS CampoRadicado"],
+            Filters = new() { ["GABINETE"] = nombreGabinete.Trim(), ["CAMPO_RADICADO"] = 1 },
+            Limit = 2
+        }, cancellationToken).ConfigureAwait(false);
+        if (rows.Length == 0) return null;
+        var fields = rows.Select(x => x.CampoRadicado?.Trim()).Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (fields.Length != 1 || !ContextoDocumentalPolicyCatalog.IsAllowedRadicadoField(fields[0]))
+            throw new InvalidOperationException("Document field configuration is ambiguous or invalid.");
+        return fields[0];
+    }
+
+    public async Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
+        string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
+        string documentAlias, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(radicado);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentAlias);
+        if (idRutaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idRutaWorkflow));
+        if (idTareaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idTareaWorkflow));
+
+        var routes = await QueryAsync<RouteRow>(new QueryOptions
+        {
+            DefaultAlias = workflowAlias.Trim(), TableName = "rutas_workflow",
+            Columns = ["Nombre_Ruta AS RouteName"], Filters = new() { ["id_Ruta"] = idRutaWorkflow }, Limit = 2
+        }, cancellationToken).ConfigureAwait(false);
+        if (routes.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
+        if (routes.Length != 1 || !SafeIdentifier.IsMatch(routes[0].RouteName ?? string.Empty))
+            return new(ContextoDocumentalQueryStatus.InvalidConfiguration, []);
+
+        var tasks = await QueryAsync<TaskRow>(new QueryOptions
+        {
+            DefaultAlias = workflowAlias.Trim(),
+            TableName = $"DAT_ADIC_TAR{routes[0].RouteName}",
+            RawSelect = "RADICADO AS Radicado, ID_GABINETE AS IdGabinete",
+            Filters = new() { ["INICIO_TAREAS_WORKFLOW_ID_TAREA"] = idTareaWorkflow }, Limit = 2
+        }, cancellationToken).ConfigureAwait(false);
+        if (tasks.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
+        if (tasks.Length != 1) return new(ContextoDocumentalQueryStatus.Ambiguous, []);
+        if (!string.Equals(tasks[0].Radicado?.Trim(), radicado.Trim(), StringComparison.OrdinalIgnoreCase))
+            return new(ContextoDocumentalQueryStatus.WorkflowMismatch, []);
+
+        var cabinets = await QueryAsync<CabinetRow>(new QueryOptions
+        {
+            DefaultAlias = workflowAlias.Trim(), TableName = "configuracion_gabinete",
+            Columns = ["Nombre_Gabinete AS NombreGabinete"],
+            Filters = new() { ["id_Gabinete"] = tasks[0].IdGabinete }, Limit = 2
+        }, cancellationToken).ConfigureAwait(false);
+        if (cabinets.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
+        if (cabinets.Length != 1 || string.IsNullOrWhiteSpace(cabinets[0].NombreGabinete))
+            return new(ContextoDocumentalQueryStatus.InvalidConfiguration, []);
+
+        var field = await ResolveCampoRadicadoAsync(cabinets[0].NombreGabinete!, documentAlias, cancellationToken)
+            .ConfigureAwait(false);
+        if (field is null) return new(ContextoDocumentalQueryStatus.InvalidConfiguration, []);
+        var candidate = new ContextoDocumentalCandidate
+        {
+            Radicado = tasks[0].Radicado!.Trim(), NombreGabinete = cabinets[0].NombreGabinete!.Trim(),
+            CampoRadicado = field, IdTareaWorkflow = idTareaWorkflow, BusinessKey = tasks[0].Radicado!.Trim()
+        };
+        return new(ContextoDocumentalQueryStatus.Ready, [candidate]);
+    }
+
+    private async Task<T[]> QueryAsync<T>(QueryOptions options, CancellationToken cancellationToken) where T : class
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await crud.GetAllAsync<T>(options).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!result.Success) throw new InvalidOperationException("Document context persistence query failed.");
+        return result.Data?.ToArray() ?? [];
+    }
+
+    private sealed class RadicacionRow
+    {
+        public string? Radicado { get; init; }
+        public string? Tipo { get; init; }
+        public string? NombreGabinete { get; init; }
+        public int? IdTareaWorkflow { get; init; }
+    }
+    private sealed class FieldRow { public string? CampoRadicado { get; init; } }
+    private sealed class RouteRow { public string? RouteName { get; init; } }
+    private sealed class TaskRow { public string? Radicado { get; init; } public int IdGabinete { get; init; } }
+    private sealed class CabinetRow { public string? NombreGabinete { get; init; } }
+}
