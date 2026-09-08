@@ -1,4 +1,5 @@
 using MiApp.DTOs.DTOs.Radicacion.Tramite;
+using MiApp.Models.Models.Radicacion.PlantillaRadicado;
 
 namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
@@ -7,6 +8,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         RegistroEstadoIniciallBuildResult Build(
             RegistrarRadicacionEntranteRequestDto request,
             ParametrosRadicadosDto parametrosBackendResult,
+            SystemPlantillaRadicado plantilla,
             int idUsuarioRadicador,
             int idRadicadoPlantilla,
             int consecutivo,
@@ -18,6 +20,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         public RegistroEstadoIniciallBuildResult Build(
             RegistrarRadicacionEntranteRequestDto request,
             ParametrosRadicadosDto parametrosBackendResult,
+            SystemPlantillaRadicado plantilla,
             int idUsuarioRadicador,
             int idRadicadoPlantilla,
             int consecutivo,
@@ -36,13 +39,13 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     new(consecutivoRadicadoTexto, "consecutivo_radicado"),
                     new(consecutivo, "consecutivo"),
                     new(now, "fecha_registro", "fecha_registro_utc"),
-                    new(1, "estado"),
+                    new(0, "estado"),
                     new(GetRemitenteTexto(request), "remitente"),
                     new(idUsuarioRadicador, "id_usuario_radicado", "id_usuario"),
                     new(remitDestInternoId, "ID_REMIT_DEST_INT", "id_remit_dest_int", "Remit_Dest_Interno_id_Remit_Dest_Int"),
                     new(0, "id_tarea_workflow"),
                     new(tipoDocEntrante, "tipo_doc_entrante_id_Tipo_Doc_Entrante"),
-                    new(request.IdPlantilla, "tipo_plantilla_radicado"),
+                    new(ResolveTipoPlantillaRadicado(request, plantilla), "tipo_plantilla_radicado"),
                     new(string.Empty, "log_error_wf_asing")
                 };
 
@@ -109,6 +112,39 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             return parametrosBackendResult.TipoDocEntrante.IdTipoDocEntrante > 0
                 ? parametrosBackendResult.TipoDocEntrante.IdTipoDocEntrante
                 : null;
+        }
+
+        private static int ResolveTipoPlantillaRadicado(
+            RegistrarRadicacionEntranteRequestDto request,
+            SystemPlantillaRadicado plantilla)
+        {
+            var tipoPlantillaBackend = plantilla.Tipo_Plantilla?.Trim() ?? string.Empty;
+            if (tipoPlantillaBackend.Contains("ENTRANTE", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1;
+            }
+
+            if (tipoPlantillaBackend.Contains("SALIENTE", StringComparison.OrdinalIgnoreCase))
+            {
+                return 2;
+            }
+
+            var idTipoPlantilla = request.TipoPlantillaRadicado?.IdTipoPlantillaRdicado ?? 0;
+            if (idTipoPlantilla > 0)
+            {
+                return idTipoPlantilla;
+            }
+
+            var campoTipoPlantilla = request.Campos.FirstOrDefault(c =>
+                string.Equals(c.NombreCampo, "Tipo_radicado_plantilla", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(c.NombreCampo, "tipo_plantilla_radicado", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(c.NombreCampo, "IdTipoPlantillaRdicado", StringComparison.OrdinalIgnoreCase));
+            if (int.TryParse(campoTipoPlantilla?.Valor, out var parsed) && parsed > 0)
+            {
+                return parsed;
+            }
+
+            return 1;
         }
     }
 

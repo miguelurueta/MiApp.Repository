@@ -18,7 +18,7 @@ using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Workflow;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Xml;
 using MiApp.Repository.DataAccess;
 
-namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta
+namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.Core
 {
     public interface IRespuestaRadicadoAnexoWriteRepository
     {

@@ -1,6 +1,7 @@
 ﻿using System.Text.RegularExpressions;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.GestorDocumental.Documentos.ListaDocumentosRadicados;
+using MiApp.Models.Models.GestorDocumental.ContextoDocumental;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Repository.DataAccess;
 
@@ -8,7 +9,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
 {
     public interface IListaDocumentosRadicadosRepository
     {
-        Task<AppResponses<List<ListaDocumentosRadicadosLegacyRowDto>>> SolicitaDocumentosRelacionadosAsync(
+        Task<AppResponses<ListaDocumentosRadicadosQueryResultDto>> SolicitaDocumentosRelacionadosAsync(
             ListaDocumentosRadicadosTreeQueryRequestDto request,
             string defaultDbAlias);
     }
@@ -21,14 +22,16 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
             "ID", "DBT", "PAG", "TIPODOCUMENTO", "ESTADO_FIRMA_DIGITAL", "ENLASE"
         };
 
-        private static readonly HashSet<string> CampoRadicadoWhitelist = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "RADICADO", "ENLASE"
-        };
-
         private static readonly HashSet<string> FilterWhitelist = new(StringComparer.OrdinalIgnoreCase)
         {
             "ID", "DBT", "PAG", "TIPODOCUMENTO", "ESTADO_FIRMA_DIGITAL", "ENLASE", "RADICADO"
+        };
+
+        private static readonly HashSet<string> DocumentRelationScopeWhitelist = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "documentsOnly",
+            "includeResponseAttachments",
+            "responseAttachmentsOnly"
         };
 
         private readonly IDapperCrudEngine _dapperCrudEngine;
@@ -38,7 +41,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
             _dapperCrudEngine = dapperCrudEngine;
         }
 
-        public async Task<AppResponses<List<ListaDocumentosRadicadosLegacyRowDto>>> SolicitaDocumentosRelacionadosAsync(
+        public async Task<AppResponses<ListaDocumentosRadicadosQueryResultDto>> SolicitaDocumentosRelacionadosAsync(
             ListaDocumentosRadicadosTreeQueryRequestDto request,
             string defaultDbAlias)
         {
@@ -71,7 +74,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
                 }
 
                 var campoRadicado = request.CampoRadicado.Trim().ToUpperInvariant();
-                if (!CampoRadicadoWhitelist.Contains(campoRadicado))
+                if (!ContextoDocumentalPolicyCatalog.IsAllowedRadicadoField(campoRadicado))
                 {
                     return Validation("CampoRadicado", "CampoRadicado invalido");
                 }
@@ -100,6 +103,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
                 if (request.StructuredFilters == null)
                 {
                     return Validation("StructuredFilters", "StructuredFilters requerido");
+                }
+
+                var documentRelationScope = string.IsNullOrWhiteSpace(request.DocumentRelationScope)
+                    ? "documentsOnly"
+                    : request.DocumentRelationScope.Trim();
+                if (!DocumentRelationScopeWhitelist.Contains(documentRelationScope))
+                {
+                    return Validation("DocumentRelationScope", "DocumentRelationScope invalido");
                 }
 
                 var filters = new Dictionary<string, object>();
@@ -144,64 +155,64 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
 
                 var page = request.Page;
                 var pageSize = Math.Min(request.PageSize, 5000);
+                var enablePagination = request.EnablePagination ?? true;
 
-                var queryOptions = new QueryOptions
-                {
-                    TableName = gabinete,
-                    DefaultAlias = defaultDbAlias.Trim(),
-                    Columns =
-                    [
-                        "ID",
-                        "DBT",
-                        "PAG",
-                        "TIPODOCUMENTO",
-                        "ESTADO_FIRMA_DIGITAL",
-                        "ENLASE"
-                    ],
-                    Filters = filters,
-                    OrderByFields =
-                    [
-                        new OrderByField
-                        {
-                            Column = sortField,
-                            Direction = sortDir
-                        }
-                    ],
-                    Limit = pageSize,
-                    Offset = (page - 1) * pageSize
-                };
+                var queryOptions = BuildQueryOptions(
+                    gabinete,
+                    defaultDbAlias.Trim(),
+                    filters,
+                    sortField,
+                    sortDir,
+                    page,
+                    pageSize,
+                    enablePagination,
+                    documentRelationScope);
 
                 var result = await _dapperCrudEngine.GetAllAsync<ListaDocumentosRadicadosLegacyRowDto>(queryOptions);
                 if (result == null || !result.Success)
                 {
-                    return new AppResponses<List<ListaDocumentosRadicadosLegacyRowDto>>
-                    {
-                        success = false,
-                        message = "Error al consultar documentos relacionados",
-                        data = [],
-                        meta = new AppMeta { Status = "error" },
-                        errors =
-                        [
-                            new AppError
-                            {
-                                Type = "Repository",
-                                Field = "SolicitaDocumentosRelacionadosAsync",
-                                Message = result?.Message ?? "Sin respuesta del motor de datos"
-                            }
-                        ]
-                    };
+                    return DataAccessError(result?.Message ?? "Sin respuesta del motor de datos");
                 }
 
                 var rows = result.Data?.ToList() ?? [];
-                return new AppResponses<List<ListaDocumentosRadicadosLegacyRowDto>>
+                var totalRecords = rows.Count;
+                if (enablePagination)
+                {
+                    var countOptions = BuildQueryOptions(
+                        gabinete,
+                        defaultDbAlias.Trim(),
+                        filters,
+                        sortField,
+                        sortDir,
+                        page,
+                        pageSize,
+                        enablePagination: false,
+                        documentRelationScope);
+                    countOptions.Columns = ["ID"];
+                    countOptions.OrderByFields = [];
+
+                    var countResult = await _dapperCrudEngine.GetAllAsync<ListaDocumentosRadicadosLegacyRowDto>(countOptions);
+                    if (countResult == null || !countResult.Success)
+                    {
+                        return DataAccessError(countResult?.Message ?? "Sin respuesta del motor de datos");
+                    }
+
+                    totalRecords = countResult.Data?.Count() ?? 0;
+                }
+
+                return new AppResponses<ListaDocumentosRadicadosQueryResultDto>
                 {
                     success = true,
                     message = rows.Count == 0 ? "Sin resultados" : "OK",
-                    data = rows,
+                    data = new ListaDocumentosRadicadosQueryResultDto
+                    {
+                        Rows = rows,
+                        TotalRecords = totalRecords
+                    },
                     meta = new AppMeta
                     {
                         Status = "success",
-                        Total = rows.Count,
+                        Total = totalRecords,
                         Page = page,
                         PageSize = pageSize
                     },
@@ -210,11 +221,11 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
             }
             catch (Exception ex)
             {
-                return new AppResponses<List<ListaDocumentosRadicadosLegacyRowDto>>
+                return new AppResponses<ListaDocumentosRadicadosQueryResultDto>
                 {
                     success = false,
                     message = "Error al consultar documentos relacionados",
-                    data = [],
+                    data = new ListaDocumentosRadicadosQueryResultDto(),
                     meta = new AppMeta { Status = "error" },
                     errors =
                     [
@@ -229,13 +240,96 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
             }
         }
 
-        private static AppResponses<List<ListaDocumentosRadicadosLegacyRowDto>> Validation(string field, string message)
+        private static QueryOptions BuildQueryOptions(
+            string gabinete,
+            string defaultDbAlias,
+            Dictionary<string, object> filters,
+            string sortField,
+            string sortDir,
+            int page,
+            int pageSize,
+            bool enablePagination,
+            string documentRelationScope)
         {
-            return new AppResponses<List<ListaDocumentosRadicadosLegacyRowDto>>
+            var queryOptions = new QueryOptions
+            {
+                TableName = gabinete,
+                DefaultAlias = defaultDbAlias,
+                Columns =
+                [
+                    "ID",
+                    "DBT",
+                    "PAG",
+                    "TIPODOCUMENTO",
+                    "ESTADO_FIRMA_DIGITAL",
+                    "ENLASE"
+                ],
+                Filters = new Dictionary<string, object>(filters, StringComparer.OrdinalIgnoreCase),
+                OrderByFields =
+                [
+                    new OrderByField
+                    {
+                        Column = sortField,
+                        Direction = sortDir
+                    }
+                ]
+            };
+
+            ApplyDocumentRelationScope(queryOptions, documentRelationScope);
+
+            if (enablePagination)
+            {
+                queryOptions.Limit = pageSize;
+                queryOptions.Offset = (page - 1) * pageSize;
+            }
+
+            return queryOptions;
+        }
+
+        private static void ApplyDocumentRelationScope(QueryOptions queryOptions, string documentRelationScope)
+        {
+            if (string.Equals(documentRelationScope, "includeResponseAttachments", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            queryOptions.RawParameters["NombreGabineteAnexo"] = queryOptions.TableName;
+            var existsCondition =
+                "EXISTS (SELECT 1 FROM ra_anexos_respuesta ar WHERE ar.nombre_gabinete = @NombreGabineteAnexo AND ar.id_imagen_gabinete = ID)";
+
+            queryOptions.RawConditions.Add(
+                string.Equals(documentRelationScope, "responseAttachmentsOnly", StringComparison.OrdinalIgnoreCase)
+                    ? $"AND {existsCondition}"
+                    : $"AND NOT {existsCondition}");
+        }
+
+        private static AppResponses<ListaDocumentosRadicadosQueryResultDto> DataAccessError(string message)
+        {
+            return new AppResponses<ListaDocumentosRadicadosQueryResultDto>
+            {
+                success = false,
+                message = "Error al consultar documentos relacionados",
+                data = new ListaDocumentosRadicadosQueryResultDto(),
+                meta = new AppMeta { Status = "error" },
+                errors =
+                [
+                    new AppError
+                    {
+                        Type = "Repository",
+                        Field = "SolicitaDocumentosRelacionadosAsync",
+                        Message = message
+                    }
+                ]
+            };
+        }
+
+        private static AppResponses<ListaDocumentosRadicadosQueryResultDto> Validation(string field, string message)
+        {
+            return new AppResponses<ListaDocumentosRadicadosQueryResultDto>
             {
                 success = false,
                 message = message,
-                data = [],
+                data = new ListaDocumentosRadicadosQueryResultDto(),
                 meta = new AppMeta { Status = "validation" },
                 errors =
                 [

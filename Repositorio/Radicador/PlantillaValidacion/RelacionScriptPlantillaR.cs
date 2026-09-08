@@ -63,7 +63,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaValidacion
                 }
 
                 // Sin registros
-                if (resultadoD.Data == null || resultadoD.Data.Any())
+                if (resultadoD.Data == null || !resultadoD.Data.Any())
                 {
                     return new AppResponse<RelacionScriptPlantilla>
                     {

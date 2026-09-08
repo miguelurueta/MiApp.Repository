@@ -39,6 +39,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.ConfiguracionUpload
                 var queryOptions = new QueryOptions
                 {
                     TableName = "ra_config_upload_gestion",
+                    RawSelect = string.Join(", ",
+                    [
+                        "ID_CONFIG_UPLOAD_GESTION AS IdConfigUploadGestion",
+                        "EXTENSION_UPLOAD AS ExtensionUpload",
+                        "LENG_UPLOAD AS LengUpload",
+                        "NAME_PROCESO AS NameProceso",
+                        "ESTADO_PROCESO AS EstadoProceso"
+                    ]),
                     Filters = new Dictionary<string, object>
                     {
                         ["NAME_PROCESO"] = nameProceso.Trim()
@@ -86,12 +94,12 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.ConfiguracionUpload
                     errors = []
                 };
             }
-            catch (Exception ex)
+            catch
             {
                 return new AppResponses<List<RaConfiguracionUploadModel>>
                 {
                     success = false,
-                    message = "Inconsistencia general al consultar ra_config_upload_gestion " + ex.Message,
+                    message = "Inconsistencia general al consultar ra_config_upload_gestion",
                     data = [],
                     errors =
                     [
@@ -99,7 +107,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.ConfiguracionUpload
                         {
                             Type = "Exception",
                             Field = "defaultDbAlias",
-                            Message = ex.Message
+                            Message = "Error interno consultando configuracion upload"
                         }
                     ]
                 };

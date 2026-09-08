@@ -3,11 +3,11 @@ using System.Diagnostics;
 using System.Linq;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
-using MiApp.Models.Models.GestionCorrespondencia;
+using MiApp.Models.Models.GestionCorrespondencia.Core;
 using MiApp.Repository.DataAccess;
 using Microsoft.Extensions.Logging;
 
-namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta
+namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.Core
 {
     public sealed class UpdateIdTareaWfResult
     {

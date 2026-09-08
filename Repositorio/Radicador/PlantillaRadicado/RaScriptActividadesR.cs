@@ -230,7 +230,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     };
                 }
 
-                if (result.Data == null || result.Data.Any())
+                if (result.Data == null || !result.Data.Any())
                 {
                     return new AppResponse<RaScriptActividades>
                     {
