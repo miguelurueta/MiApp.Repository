@@ -1,4 +1,4 @@
-ï»¿using MiApp.DTOs.DTOs.Errors;
+using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Email;
 using MiApp.Repository.DataAccess;
@@ -7,7 +7,7 @@ using System.Diagnostics;
 
 namespace MiApp.Repository.Repositorio.Email;
 
-public sealed class RepositorioCorreo : IRepositorioCorreo
+public sealed partial class RepositorioCorreo : IRepositorioCorreo
 {
     private const int MaxPageSize = 200;
     private static readonly ActivitySource ActivitySource = new("MiApp.Email.Repository");
@@ -20,19 +20,63 @@ public sealed class RepositorioCorreo : IRepositorioCorreo
         _dapperCrudEngine = dapperCrudEngine;
         _logger = logger;
     }
-
+    /// <summary>
+    /// Valida si el proceso solicitado por el servicio o controlador se encuentra activo con lo que trae el codigo del proceso 'codigoProceso'
+    /// </summary>
+    /// <param name="codigoProceso">codigo del proceso</param>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 20/06/26 </fecha>
+    /// <param name="defaultDbAlias">alias de la base de datos</param>
+    /// <param name="cancellationToken">token para cancelar la operacion</param>
+    /// <returns></returns>
     public Task<AppResponses<RaEmailProceso?>> ObtenerProcesoAsync(string codigoProceso, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QuerySingleAsync<RaEmailProceso>("ObtenerProceso", "ra_email_proceso", defaultDbAlias, new Dictionary<string, object?> { ["codigo"] = codigoProceso, ["estado"] = 1 }, cancellationToken);
+
+    /// <summary>
+    /// busca en ra_email_proveedor un proveedo activo con 'codigo' y confirma el estado 1 en 'estado'
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 20/06/26 </fecha>
+    /// <param name="codigoProceso">codigo del proceso</param>
+    /// <param name="defaultDbAlias">alias de la base de datos</param>
+    /// <param name="cancellationToken">token para cancelar la operacion</param>
+    /// <returns></returns>
 
     public Task<AppResponses<RaEmailProveedor?>> ObtenerProveedorAsync(string codigoProveedor, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QuerySingleAsync<RaEmailProveedor>("ObtenerProveedor", "ra_email_proveedor", defaultDbAlias, new Dictionary<string, object?> { ["codigo"] = codigoProveedor, ["estado"] = 1 }, cancellationToken);
 
+    /// <summary>
+    /// Obtiene la configuracion de un proveedor de correo activo mediante su codigo
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 04/08/26 </fecha>
+    /// <param name="codigoProceso">codigo del proceso</param>
+    /// <param name="defaultDbAlias">alias de la base de datos</param>
+    /// <param name="cancellationToken">token para cancelar la operacion</param>
+    /// <returns></returns>
     public Task<AppResponses<RaEmailTipoEnvio?>> ObtenerTipoEnvioAsync(string codigoTipoEnvio, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QuerySingleAsync<RaEmailTipoEnvio>("ObtenerTipoEnvio", "ra_email_tipo_envio", defaultDbAlias, new Dictionary<string, object?> { ["codigo"] = codigoTipoEnvio, ["estado"] = 1 }, cancellationToken);
 
+    /// <summary>
+    /// Obtiene la configuracion de un proveedor de correo activo mediante su codigo
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 31/07/26 </fecha>
+    /// <param name="codigoProceso">codigo del proceso</param>
+    /// <param name="defaultDbAlias">alias de la base de datos</param>
+    /// <param name="cancellationToken">token para cancelar la operacion</param>
+    /// <returns></returns>
     public Task<AppResponses<RaEmailEstadoCatalogo?>> ObtenerEstadoCatalogoAsync(string codigoEstado, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QuerySingleAsync<RaEmailEstadoCatalogo>("ObtenerEstadoCatalogo", "ra_email_estado_catalogo", defaultDbAlias, new Dictionary<string, object?> { ["codigo"] = codigoEstado, ["estado"] = 1 }, cancellationToken);
-
+    /// <summary>
+    /// Valida si el envio de correo ya esta asociado a un registro de indempotencia
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="idempotencyKey"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public async Task<AppResponses<bool>> ExisteIdempotenciaAsync(string idempotencyKey, string defaultDbAlias, CancellationToken cancellationToken = default)
     {
         var response = await ObtenerIdempotenciaAsync(idempotencyKey, defaultDbAlias, cancellationToken);
@@ -40,77 +84,305 @@ public sealed class RepositorioCorreo : IRepositorioCorreo
             ? Success("ExisteIdempotencia", response.data is not null, "Consulta de idempotencia ejecutada.", response.meta)
             : Failure<bool>("EMAIL_REPOSITORY_IDEMPOTENCY_QUERY_FAILED", response.message, false, response.meta, response.errors);
     }
-
+    /// <summary>
+    ///  si  se encuentra el registro de indempotencia en la consulta de la  funcion ExisteIdempotenciaAsync por algun motivo que se requiera intentar el reenvio
+    ///  del correo se hace sobre la misma llave de indempotencia
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="idempotencyKey"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<RaEmailIdempotencia?>> ObtenerIdempotenciaAsync(string idempotencyKey, string defaultDbAlias, CancellationToken cancellationToken = default)
-        => QuerySingleAsync<RaEmailIdempotencia>("ObtenerIdempotencia", "ra_email_idempotencia", defaultDbAlias, new Dictionary<string, object?> { ["idempotency_key"] = idempotencyKey, ["estado"] = 1 }, cancellationToken);
+    {
+        var validation = ValidateIdempotencyKey(idempotencyKey);
+        if (validation is not null)
+            return Task.FromResult(Failure<RaEmailIdempotencia?>(validation.Value.Code, validation.Value.Message));
 
+        return QuerySingleAsync<RaEmailIdempotencia>("ObtenerIdempotencia", "ra_email_idempotencia", defaultDbAlias,
+            new Dictionary<string, object?> { ["idempotency_key"] = idempotencyKey.Trim() }, cancellationToken);
+    }
+    /// <summary>
+    /// Guarda la informacion del correo electronico y toda la informacion que lo compone para hacer seguimiento
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="entity"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<int>> RegistrarOutboxAsync(RaEmailOutbox entity, string defaultDbAlias, CancellationToken cancellationToken = default)
-        => InsertAsync("RegistrarOutbox", "ra_email_outbox", defaultDbAlias, entity, OutboxValues(entity), "id_email_outbox", cancellationToken);
+    {
+        if (entity is null)
+            return Task.FromResult(Failure<int>("EMAIL_REPOSITORY_ENTITY_REQUIRED", "La entidad es obligatoria.", 0));
 
+        var validation = ValidateIdempotencyKey(entity.IdempotencyKey);
+        if (validation is not null)
+            return Task.FromResult(Failure<int>(validation.Value.Code, validation.Value.Message, 0));
+
+        var values = OutboxValues(entity);
+        values["idempotency_key"] = entity.IdempotencyKey.Trim();
+        return InsertAsync("RegistrarOutbox", "ra_email_outbox", defaultDbAlias, entity, values, "id_email_outbox", cancellationToken);
+    }
+    /// <summary>
+    /// Guarda la clave que permite identificar una solicitud ya registrada y evitar duplicados.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="entity"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<int>> RegistrarIdempotenciaAsync(RaEmailIdempotencia entity, string defaultDbAlias, CancellationToken cancellationToken = default)
-        => InsertAsync("RegistrarIdempotencia", "ra_email_idempotencia", defaultDbAlias, entity, IdempotenciaValues(entity), "id_email_idempotencia", cancellationToken);
+    {
+        if (entity is null)
+            return Task.FromResult(Failure<int>("EMAIL_REPOSITORY_ENTITY_REQUIRED", "La entidad es obligatoria.", 0));
 
+        var validation = ValidateIdempotencyKey(entity.IdempotencyKey);
+        if (validation is not null)
+            return Task.FromResult(Failure<int>(validation.Value.Code, validation.Value.Message, 0));
+
+        var values = IdempotenciaValues(entity);
+        values["idempotency_key"] = entity.IdempotencyKey.Trim();
+        return InsertAsync("RegistrarIdempotencia", "ra_email_idempotencia", defaultDbAlias, entity, values, "id_email_idempotencia", cancellationToken);
+    }
+    /// <summary>
+    /// Guarda un evento en el historial del correo, por ejemplo, un cambio de estado.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="entity"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<int>> RegistrarEstadoAsync(RaEmailEstado entity, string defaultDbAlias, CancellationToken cancellationToken = default)
         => InsertAsync("RegistrarEstado", "ra_email_estado", defaultDbAlias, entity, EstadoValues(entity), "id_email_estado", cancellationToken);
-
+    /// <summary>
+    /// Actualiza el estado actual del correo, sus intentos, fechas y errores.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="entity"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<bool>> ActualizarEstadoOutboxAsync(RaEmailOutbox entity, string defaultDbAlias, CancellationToken cancellationToken = default)
         => UpdateAsync("ActualizarEstadoOutbox", "ra_email_outbox", defaultDbAlias, new Dictionary<string, object?> { ["id_email_outbox"] = entity.IdEmailOutbox }, OutboxStatusValues(entity), cancellationToken);
-
+    /// <summary>
+    /// Registra un correo fallido para revisarlo o reprocesarlo después.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="entity"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<int>> RegistrarDlqAsync(RaEmailDlq entity, string defaultDbAlias, CancellationToken cancellationToken = default)
         => InsertAsync("RegistrarDlq", "ra_email_dlq", defaultDbAlias, entity, DlqValues(entity), "id_email_dlq", cancellationToken);
-
+    /// <summary>
+    /// Busca un registro de correo fallido por su identificador.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="idEmailDlq"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<RaEmailDlq?>> ObtenerDlqPorIdAsync(int idEmailDlq, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QuerySingleAsync<RaEmailDlq>("ObtenerDlqPorId", "ra_email_dlq", defaultDbAlias, new Dictionary<string, object?> { ["id_email_dlq"] = idEmailDlq, ["estado"] = 1 }, cancellationToken);
-
+    /// <summary>
+    /// Lista los correos fallidos pendientes de reprocesar.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="codigoProceso"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailDlq>>> ListarDlqPendientesAsync(string? codigoProceso, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
     {
         var filters = new Dictionary<string, object?> { ["reprocesado"] = 0, ["estado"] = 1 };
         if (!string.IsNullOrWhiteSpace(codigoProceso)) filters["codigo_proceso"] = codigoProceso;
         return QueryListAsync<RaEmailDlq>("ListarDlqPendientes", "ra_email_dlq", defaultDbAlias, filters, page, pageSize, cancellationToken, new[] { "fallido_at DESC" });
     }
-
+    /// <summary>
+    ///  Marca un registro fallido como reprocesado.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="entity"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<bool>> MarcarDlqReprocesadoAsync(RaEmailDlq entity, string defaultDbAlias, CancellationToken cancellationToken = default)
         => UpdateAsync("MarcarDlqReprocesado", "ra_email_dlq", defaultDbAlias, new Dictionary<string, object?> { ["id_email_dlq"] = entity.IdEmailDlq }, DlqReprocesadoValues(entity), cancellationToken);
-
+    /// <summary>
+    /// Guarda la evidencia asociada a un envío certificado.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="entity"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<int>> RegistrarEvidenciaCertificadaAsync(RaEmailEvidenciaCertificada entity, string defaultDbAlias, CancellationToken cancellationToken = default)
         => InsertAsync("RegistrarEvidenciaCertificada", "ra_email_evidencia_certificada", defaultDbAlias, entity, EvidenciaValues(entity), "id_email_evidencia_certificada", cancellationToken);
-
+    /// <summary>
+    /// Actualiza esa evidencia, Guarda los datos recibidos de una constancia de entrega del correo del radicado
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="entity"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<bool>> ActualizarEvidenciaCertificadaAsync(RaEmailEvidenciaCertificada entity, string defaultDbAlias, CancellationToken cancellationToken = default)
         => UpdateAsync("ActualizarEvidenciaCertificada", "ra_email_evidencia_certificada", defaultDbAlias, new Dictionary<string, object?> { ["id_email_evidencia_certificada"] = entity.IdEmailEvidenciaCertificada }, EvidenciaUpdateValues(entity), cancellationToken);
-
+    /// <summary>
+    ///  Busca un correo por su identificador de mensaje
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="messageId"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<RaEmailOutbox?>> ObtenerOutboxPorMessageIdAsync(string messageId, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QuerySingleAsync<RaEmailOutbox>("ObtenerOutboxPorMessageId", "ra_email_outbox", defaultDbAlias, new Dictionary<string, object?> { ["message_id"] = messageId, ["estado"] = 1 }, cancellationToken);
-
+    /// <summary>
+    /// Busca un correo por su identificador numérico en la base de datos
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="idEmailOutbox"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<RaEmailOutbox?>> ObtenerOutboxPorIdAsync(int idEmailOutbox, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QuerySingleAsync<RaEmailOutbox>("ObtenerOutboxPorId", "ra_email_outbox", defaultDbAlias, new Dictionary<string, object?> { ["id_email_outbox"] = idEmailOutbox, ["estado"] = 1 }, cancellationToken);
-
+    /// <summary>
+    ///  Lista los correos asociados a un radicado, por ejemplo, todas las notificaciones del radicado
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="numeroRadicado"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailOutbox>>> ObtenerOutboxPorRadicadoAsync(string numeroRadicado, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailOutbox>("ObtenerOutboxPorRadicado", "ra_email_outbox", defaultDbAlias, new Dictionary<string, object?> { ["numero_radicado"] = numeroRadicado, ["estado"] = 1 }, page, pageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Lista los correos que coinciden con un proceso, un tipo de entidad y su identificador. Ejemplo: proceso «Notificación», entidad «Solicitud», registro 500.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="codigoProceso"></param>
+    /// <param name="entidadNegocio"></param>
+    /// <param name="idEntidadNegocio"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailOutbox>>> ObtenerOutboxPorEntidadAsync(string codigoProceso, string entidadNegocio, string idEntidadNegocio, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailOutbox>("ObtenerOutboxPorEntidad", "ra_email_outbox", defaultDbAlias, new Dictionary<string, object?> { ["codigo_proceso"] = codigoProceso, ["entidad_negocio"] = entidadNegocio, ["id_entidad_negocio"] = idEntidadNegocio, ["estado"] = 1 }, page, pageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Lista los correos que comparten un identificador de seguimiento, para revisar los mensajes relacionados con una misma operación.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="correlationId"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailOutbox>>> ObtenerOutboxPorCorrelationIdAsync(string correlationId, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailOutbox>("ObtenerOutboxPorCorrelationId", "ra_email_outbox", defaultDbAlias, new Dictionary<string, object?> { ["correlation_id"] = correlationId, ["estado"] = 1 }, page, pageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Lista los correos asociados a una referencia del negocio, como respuesta-radicado-123.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="referenciaFuncional"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailOutbox>>> ObtenerOutboxPorReferenciaFuncionalAsync(string referenciaFuncional, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailOutbox>("ObtenerOutboxPorReferenciaFuncional", "ra_email_outbox", defaultDbAlias, new Dictionary<string, object?> { ["referencia_funcional"] = referenciaFuncional, ["estado"] = 1 }, page, pageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Consulta el historial de estados de los correos de un radicado: por ejemplo, cuándo quedaron en cola o fueron enviados.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="numeroRadicado"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailEstado>>> ObtenerEstadosPorRadicadoAsync(string numeroRadicado, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailEstado>("ObtenerEstadosPorRadicado", "ra_email_estado", defaultDbAlias, new Dictionary<string, object?> { ["numero_radicado"] = numeroRadicado, ["estado"] = 1 }, page, pageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Consulta el historial de estados de un correo específico mediante su messageId.
+    /// </summary>
+    /// <Nombre> Melissa Urueta </nombre>
+    /// <Fecha> 05/09/26 </fecha>
+    /// <param name="messageId"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailEstado>>> ObtenerEstadosPorMessageIdAsync(string messageId, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailEstado>("ObtenerEstadosPorMessageId", "ra_email_estado", defaultDbAlias, new Dictionary<string, object?> { ["message_id"] = messageId, ["estado"] = 1 }, 1, MaxPageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Consulta el historial de estados de los correos relacionados con un proceso y un registro del negocio.
+    /// </summary>
+    /// <param name="codigoProceso"></param>
+    /// <param name="entidadNegocio"></param>
+    /// <param name="idEntidadNegocio"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailEstado>>> ObtenerEstadosPorEntidadAsync(string codigoProceso, string entidadNegocio, string idEntidadNegocio, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailEstado>("ObtenerEstadosPorEntidad", "ra_email_estado", defaultDbAlias, new Dictionary<string, object?> { ["codigo_proceso"] = codigoProceso, ["entidad_negocio"] = entidadNegocio, ["id_entidad_negocio"] = idEntidadNegocio, ["estado"] = 1 }, page, pageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Busca las evidencias certificadas guardadas para los correos de un radicado.
+    /// </summary>
+    /// <param name="numeroRadicado"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailEvidenciaCertificada>>> ObtenerEvidenciasPorRadicadoAsync(string numeroRadicado, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailEvidenciaCertificada>("ObtenerEvidenciasPorRadicado", "ra_email_evidencia_certificada", defaultDbAlias, new Dictionary<string, object?> { ["numero_radicado"] = numeroRadicado, ["estado"] = 1 }, page, pageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Busca las evidencias certificadas guardadas para un correo específico.
+    /// </summary>
+    /// <param name="messageId"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailEvidenciaCertificada>>> ObtenerEvidenciasPorMessageIdAsync(string messageId, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailEvidenciaCertificada>("ObtenerEvidenciasPorMessageId", "ra_email_evidencia_certificada", defaultDbAlias, new Dictionary<string, object?> { ["message_id"] = messageId, ["estado"] = 1 }, 1, MaxPageSize, cancellationToken, new[] { "created_at DESC" });
-
+    /// <summary>
+    /// Lista los registros de fallos de envío asociados a un radicado, con los fallos más recientes primero. No filtra únicamente los pendientes.
+    /// </summary>
+    /// <param name="numeroRadicado"></param>
+    /// <param name="page"></param>
+    /// <param name="pageSize"></param>
+    /// <param name="defaultDbAlias"></param>
+    /// <param name="cancellationToken"></param>
+    /// <returns></returns>
     public Task<AppResponses<List<RaEmailDlq>>> ObtenerDlqPorRadicadoAsync(string numeroRadicado, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default)
         => QueryListAsync<RaEmailDlq>("ObtenerDlqPorRadicado", "ra_email_dlq", defaultDbAlias, new Dictionary<string, object?> { ["numero_radicado"] = numeroRadicado, ["estado"] = 1 }, page, pageSize, cancellationToken, new[] { "fallido_at DESC" });
 
@@ -191,6 +463,10 @@ public sealed class RepositorioCorreo : IRepositorioCorreo
             var durationMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             var meta = BuildMeta(result, method, durationMs);
 
+            if (!result.Success && result.ErrorCode == 409 && table == "ra_email_idempotencia")
+                return Failure<int>("EMAIL_IDEMPOTENCY_DUPLICATE",
+                    "La clave de idempotencia ya fue registrada y no puede reutilizarse.", 0, meta);
+
             return result.Success
                 ? Success(method, result.Data.FirstOrDefault(), "Registro creado.", meta)
                 : EngineFailure<int>(method, result.Message, meta, 0);
@@ -233,6 +509,7 @@ public sealed class RepositorioCorreo : IRepositorioCorreo
     {
         var options = _dapperCrudEngine.CreateQuery();
         options.TableName = table;
+        options.MapColumnAttributes = true;
         options.DefaultAlias = defaultDbAlias;
         options.Filters = SanitizeValues(filters).ToDictionary(pair => pair.Key, pair => pair.Value!);
         options.Limit = pageSize;
@@ -305,6 +582,14 @@ public sealed class RepositorioCorreo : IRepositorioCorreo
         return null;
     }
 
+    private static (string Code, string Message)? ValidateIdempotencyKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return ("EMAIL_IDEMPOTENCY_KEY_REQUIRED", "La clave de idempotencia es obligatoria.");
+        if (key.Trim().Length > 180)
+            return ("EMAIL_IDEMPOTENCY_KEY_TOO_LONG", "La clave de idempotencia no puede superar 180 caracteres.");
+        return null;
+    }
     private static (string Code, string Message)? ValidatePage(int page, int pageSize)
     {
         if (page <= 0) return ("EMAIL_REPOSITORY_PAGE_INVALID", "La pagina debe ser mayor a cero.");
