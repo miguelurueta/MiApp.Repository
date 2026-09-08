@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using MiApp.DTOs.DTOs.Common;
+using MiApp.DTOs.DTOs.GestorDocumental.TipologiasDocumentales;
 using MiApp.Repository.DataAccess;
 using Microsoft.Extensions.Logging;
 
@@ -12,6 +13,8 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
         Task<List<ResponseDropdownDto>> SolicitaPorWorkflowTramiteAsync(long idTipoTramite, bool esEntrante, string defaultDbAlias, string requestId);
         Task<List<ResponseDropdownDto>> SolicitaPorSerieAsync(long idSerie, string defaultDbAlias, string requestId);
         Task<List<ResponseDropdownDto>> SolicitaPorSubSerieAsync(long idSubSerie, string defaultDbAlias, string requestId);
+        Task<List<TipologiaDocumentalDto>> SolicitaDetallePorTramiteAsync(long idTipoTramite, bool esEntrante, string defaultDbAlias, string requestId);
+        Task<bool> SolicitaPoliticaGlobalAsync(long idTipoTramite, bool esEntrante, string defaultDbAlias, string requestId);
     }
 
     public interface IContextoTipologiaResolverRepository
@@ -73,6 +76,67 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
             string requestId)
         {
             return SolicitaPorTramiteAsync(idTipoTramite, esEntrante, defaultDbAlias, requestId, "WORKFLOW");
+        }
+
+        public async Task<List<TipologiaDocumentalDto>> SolicitaDetallePorTramiteAsync(
+            long idTipoTramite,
+            bool esEntrante,
+            string defaultDbAlias,
+            string requestId)
+        {
+            var filterColumn = esEntrante
+                ? "rdt.tipo_doc_entrante_id_Tipo_Doc_Entrante"
+                : "rdt.tipo_doc_saliente_id_Tip_Doc_Saliente";
+            var options = new QueryOptions
+            {
+                TableName = "ra_dig_tipos_docum_lista_chequeo rdt",
+                DefaultAlias = defaultDbAlias.Trim(),
+                RawSelect = "tds.Id_Tipo_Doc_Series AS Id, tds.Descripcion_Documento AS Descripcion, rdt.OBLIGATORIO AS Obligatorio, rdt.UNICO AS Unico",
+                Joins =
+                [
+                    "INNER JOIN tipo_doc_series tds ON tds.Id_Tipo_Doc_Series = rdt.tipo_doc_series_Id_Tipo_Doc_Series"
+                ],
+                Filters = new Dictionary<string, object> { [filterColumn] = idTipoTramite },
+                OrderByFields =
+                [
+                    new OrderByField { Column = "tds.Descripcion_Documento", Direction = "ASC" }
+                ]
+            };
+
+            var result = await _engine.GetAllAsync<TipologiaDocumentalDto>(options);
+            EnsureSuccess(result, options.TableName);
+            var rows = result.Data?.ToList() ?? [];
+            _logger.LogInformation(
+                "tipologias.rules.query requestId={RequestId} alias={Alias} idTipoTramite={IdTipoTramite} esEntrante={EsEntrante} rows={Rows}",
+                requestId, defaultDbAlias, idTipoTramite, esEntrante, rows.Count);
+            return rows;
+        }
+
+        public async Task<bool> SolicitaPoliticaGlobalAsync(
+            long idTipoTramite,
+            bool esEntrante,
+            string defaultDbAlias,
+            string requestId)
+        {
+            var filterColumn = esEntrante
+                ? "tipo_doc_entrante_id_Tipo_Doc_Entrante"
+                : "tipo_doc_saliente_id_Tip_Doc_Saliente";
+            var options = new QueryOptions
+            {
+                TableName = "RA_DIG_CONFIG_DIGITALIZACION",
+                DefaultAlias = defaultDbAlias.Trim(),
+                RawSelect = "OBLIGA_LISTA_CHEQUEO AS RequiereTipologia",
+                Filters = new Dictionary<string, object> { [filterColumn] = idTipoTramite },
+                Limit = 1
+            };
+
+            var result = await _engine.GetAllAsync<ConfiguracionTipologiaGlobalRow>(options);
+            EnsureSuccess(result, options.TableName);
+            var requiere = result.Data?.FirstOrDefault()?.RequiereTipologia == 1;
+            _logger.LogInformation(
+                "tipologias.policy.query requestId={RequestId} alias={Alias} idTipoTramite={IdTipoTramite} esEntrante={EsEntrante} requiereTipologia={RequiereTipologia}",
+                requestId, defaultDbAlias, idTipoTramite, esEntrante, requiere);
+            return requiere;
         }
 
         public async Task<List<ResponseDropdownDto>> SolicitaPorSerieAsync(
@@ -443,6 +507,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.TipologiasDocumentales
         private sealed class TipoTramiteIdRow { public long? IdTipoTramite { get; init; } }
         private sealed class ExpedienteIdRow { public long? IdExpediente { get; init; } }
         public sealed class RutaWorkflowTareaRow { public int? IdRutaWf { get; init; } }
+        public sealed class ConfiguracionTipologiaGlobalRow { public int RequiereTipologia { get; init; } }
     }
 
     public static class DynamicTableQueryOptions
