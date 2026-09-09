@@ -1,4 +1,4 @@
-﻿using Dapper;
+using Dapper;
 using MiApp.Models.Models.Workflow.Usuario;
 using MiApp.Repository.ErrorController;
 using MiApp.Repository.Repositorio.DataAccess;
@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 namespace MiApp.Repository.DataAccess
 {
     public interface IDapperCrudEngine {
+        Task<QueryResult<int>> InsertRelatedAtomicAsync(QueryOptions parent, QueryOptions child, string parentKey, string childForeignKey, string uniqueColumn, CancellationToken cancellationToken = default);
         Task<QueryResult<int>> InsertBeginTrandAsync<T>(QueryOptions _Option,T entity,string Usuario,IDbConnection conn,IDbTransaction trans,bool returnKey = true,string keyName = "");
         Task<QueryResult<T>> GetAllAsync<T>(QueryOptions _Option) where T : class;
         Task<QueryResult<T>> GetAllBeginTransAsync<T>(QueryOptions _Option,IDbConnection conn,IDbTransaction trans,bool OptionForUpdate);
@@ -33,7 +34,7 @@ namespace MiApp.Repository.DataAccess
         Task<QueryResult<bool>> UpdateExactBeginTransV2Async(QueryOptions option, IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken);
     }
 
-    public class DapperCrudEngine : IDapperCrudEngine, IDapperCrudTransactionalEngine
+    public partial class DapperCrudEngine : IDapperCrudEngine, IDapperCrudTransactionalEngine
     {
         public IDbConnectionFactory DBconexion { get; set; }
         public QueryOptions _QueryOptions { get; set; } = new QueryOptions();
@@ -214,6 +215,10 @@ namespace MiApp.Repository.DataAccess
             {
                
                 conn = await DBconexion.GetOpenConnectionAsync(_Option.DefaultAlias);
+                if (_Option.MapColumnAttributes)
+                    _Option.RawSelect = string.Join(", ", typeof(T).GetProperties()
+                        .Where(p => p.GetCustomAttribute<System.ComponentModel.DataAnnotations.Schema.ColumnAttribute>() is not null)
+                        .Select(p => Sanitize(p.GetCustomAttribute<System.ComponentModel.DataAnnotations.Schema.ColumnAttribute>()!.Name) + " AS " + Sanitize(p.Name)));
                 RetBuild = BuildSql(_Option, ProviderBD);
 
                 if (RetBuild.ErrorCodes != "YES")
@@ -745,9 +750,11 @@ namespace MiApp.Repository.DataAccess
             {
                 result.Data = Enumerable.Empty<int>();
                 result.TotalRecords = 0;
-                result.ErrorCode = 500;
-                result.ErrorMessage = $"InsertDynamicWithValidationAsync error: {ex.Message}";
-                result.Message = $"InsertDynamicWithValidationAsync error: {ex.Message}";
+                // Preserve a structured conflict result when UNIQUE rejects a concurrent insert.
+                var duplicate = ex is MySql.Data.MySqlClient.MySqlException { Number: 1062 };
+                result.ErrorCode = duplicate ? 409 : 500;
+                result.ErrorMessage = duplicate ? "Registro duplicado" : $"InsertDynamicWithValidationAsync error: {ex.Message}";
+                result.Message = result.ErrorMessage;
                 result.Success = false;
 
                 if (_Option.EnableAudit)
@@ -1870,6 +1877,7 @@ namespace MiApp.Repository.DataAccess
 
     public class QueryOptions
     {
+        public bool MapColumnAttributes { get; set; }
         //internal readonly string? DefaultAlias;
 
         public string TableName { get; set; } = string.Empty;
