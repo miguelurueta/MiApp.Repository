@@ -17,7 +17,7 @@ public interface IContextoDocumentalRepository
     Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
         string documentAlias, CancellationToken cancellationToken);
-    Task<string?> ResolveCampoRadicadoAsync(
+    Task<bool> HasDocumentRelationFieldAsync(
         string nombreGabinete, string documentAlias, CancellationToken cancellationToken);
 }
 
@@ -67,7 +67,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         return new(distinct == 1 ? ContextoDocumentalQueryStatus.Ready : ContextoDocumentalQueryStatus.Ambiguous, candidates);
     }
 
-    public async Task<string?> ResolveCampoRadicadoAsync(
+    public async Task<bool> HasDocumentRelationFieldAsync(
         string nombreGabinete, string documentAlias, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nombreGabinete);
@@ -77,15 +77,19 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
             DefaultAlias = documentAlias.Trim(),
             TableName = "detalle_gabienete",
             RawSelect = "CAST(CAMPO AS CHAR) AS CampoRadicado",
-            Filters = new() { ["GABINETE"] = nombreGabinete.Trim(), ["CAMPO_RADICADO"] = 1 },
+            Filters = new()
+            {
+                ["GABINETE"] = nombreGabinete.Trim(),
+                ["CAMPO"] = ContextoDocumentalPolicyCatalog.DocumentRelationField
+            },
             Limit = 2
         }, cancellationToken).ConfigureAwait(false);
-        if (rows.Length == 0) return null;
+        if (rows.Length == 0) return false;
         var fields = rows.Select(x => x.CampoRadicado?.Trim()).Where(x => !string.IsNullOrWhiteSpace(x))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (fields.Length != 1 || !ContextoDocumentalPolicyCatalog.IsAllowedRadicadoField(fields[0]))
+        if (fields.Length != 1 || !ContextoDocumentalPolicyCatalog.IsDocumentRelationField(fields[0]))
             throw new InvalidOperationException("Document field configuration is ambiguous or invalid.");
-        return fields[0];
+        return true;
     }
 
     public async Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
@@ -129,13 +133,14 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         if (cabinets.Length != 1 || string.IsNullOrWhiteSpace(cabinets[0].NombreGabinete))
             return new(ContextoDocumentalQueryStatus.InvalidConfiguration, []);
 
-        var field = await ResolveCampoRadicadoAsync(cabinets[0].NombreGabinete!, documentAlias, cancellationToken)
+        var hasRelationField = await HasDocumentRelationFieldAsync(cabinets[0].NombreGabinete!, documentAlias, cancellationToken)
             .ConfigureAwait(false);
-        if (field is null) return new(ContextoDocumentalQueryStatus.InvalidConfiguration, []);
+        if (!hasRelationField) return new(ContextoDocumentalQueryStatus.InvalidConfiguration, []);
         var candidate = new ContextoDocumentalCandidate
         {
             Radicado = tasks[0].Radicado!.Trim(), NombreGabinete = cabinets[0].NombreGabinete!.Trim(),
-            CampoRadicado = field, IdTareaWorkflow = idTareaWorkflow, BusinessKey = tasks[0].Radicado!.Trim()
+            CampoRadicado = ContextoDocumentalPolicyCatalog.DocumentRelationField,
+            IdTareaWorkflow = idTareaWorkflow, BusinessKey = tasks[0].Radicado!.Trim()
         };
         return new(ContextoDocumentalQueryStatus.Ready, [candidate]);
     }

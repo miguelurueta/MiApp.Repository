@@ -74,7 +74,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Documentos.ListaDocument
                 }
 
                 var campoRadicado = request.CampoRadicado.Trim().ToUpperInvariant();
-                if (!ContextoDocumentalPolicyCatalog.IsAllowedRadicadoField(campoRadicado))
+                if (!ContextoDocumentalPolicyCatalog.IsDocumentRelationField(campoRadicado))
                 {
                     return Validation("CampoRadicado", "CampoRadicado invalido");
                 }
