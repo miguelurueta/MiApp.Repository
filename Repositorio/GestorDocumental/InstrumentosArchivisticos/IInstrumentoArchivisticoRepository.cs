@@ -6,6 +6,7 @@ public interface IInstrumentoArchivisticoRepository
 {
     Task<IReadOnlyList<InstrumentoArchivisticoRow>> ListAsync(int? idOrganigrama, bool soloActivos, string defaultAlias);
     Task<InstrumentoArchivisticoRow?> GetByIdAsync(int idInstrumento, string defaultAlias);
+    Task<int?> GetActiveOrganigramaAsync(string defaultAlias);
 }
 
 public sealed class InstrumentoArchivisticoRow

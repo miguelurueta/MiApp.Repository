@@ -13,7 +13,8 @@ using System.Threading.Tasks;
 namespace MiApp.Repository.DataAccess
 {
     public interface IDapperCrudEngine {
-        Task<QueryResult<int>> InsertRelatedAtomicAsync(QueryOptions parent, QueryOptions child, string parentKey, string childForeignKey, string uniqueColumn, CancellationToken cancellationToken = default);
+        Task<QueryResult<int>> InsertRelatedAtomicAsync(QueryOptions parent, QueryOptions child, string parentKey, string childForeignKey, string uniqueColumn, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Atomic related inserts are not supported by this test double.");
         Task<QueryResult<int>> InsertBeginTrandAsync<T>(QueryOptions _Option,T entity,string Usuario,IDbConnection conn,IDbTransaction trans,bool returnKey = true,string keyName = "");
         Task<QueryResult<T>> GetAllAsync<T>(QueryOptions _Option) where T : class;
         Task<QueryResult<T>> GetAllBeginTransAsync<T>(QueryOptions _Option,IDbConnection conn,IDbTransaction trans,bool OptionForUpdate);
