@@ -7,6 +7,18 @@ public interface IInstrumentoArchivisticoRepository
     Task<IReadOnlyList<InstrumentoArchivisticoRow>> ListAsync(int? idOrganigrama, bool soloActivos, string defaultAlias);
     Task<InstrumentoArchivisticoRow?> GetByIdAsync(int idInstrumento, string defaultAlias);
     Task<int?> GetActiveOrganigramaAsync(string defaultAlias);
+    Task<IReadOnlyList<int>> GetAuthorizedAreaIdsAsync(int idUsuario, int idOrganigrama, string defaultAlias);
+    Task<IReadOnlyList<InstrumentoArchivisticoSerieRow>> ListSeriesAsync(int idInstrumento, IReadOnlyCollection<int>? authorizedAreaIds, string defaultAlias);
+}
+
+public sealed class InstrumentoArchivisticoSerieRow
+{
+    public int IdSerie { get; init; }
+    public int ConsecutivoSerie { get; init; }
+    public string? NombreSerie { get; init; }
+    public int IdInstrumento { get; init; }
+    public int? IdArea { get; init; }
+    public int EstadoPublicoSerie { get; init; }
 }
 
 public sealed class InstrumentoArchivisticoRow
