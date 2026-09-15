@@ -13,10 +13,11 @@ public sealed record ContextoDocumentalQueryResult(
 public interface IContextoDocumentalRepository
 {
     Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
-        string radicado, string? tipo, int usuarioId, string defaultAlias, CancellationToken cancellationToken = default);
+        string radicado, string? tipo, string defaultAlias, CancellationToken cancellationToken,
+        int? usuarioId = null);
     Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
-        string documentAlias, string usuarioLogin, CancellationToken cancellationToken = default);
+        string documentAlias, CancellationToken cancellationToken, string? usuarioLogin = null);
     Task<bool> HasDocumentRelationFieldAsync(
         string nombreGabinete, string documentAlias, CancellationToken cancellationToken);
 }
@@ -27,18 +28,20 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         "^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public async Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
-        string radicado, string? tipo, int usuarioId, string defaultAlias, CancellationToken cancellationToken)
+        string radicado, string? tipo, string defaultAlias, CancellationToken cancellationToken,
+        int? usuarioId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(radicado);
         ArgumentException.ThrowIfNullOrWhiteSpace(defaultAlias);
-        if (usuarioId <= 0) throw new ArgumentOutOfRangeException(nameof(usuarioId));
+        if (usuarioId.HasValue && usuarioId <= 0) throw new ArgumentOutOfRangeException(nameof(usuarioId));
         cancellationToken.ThrowIfCancellationRequested();
 
         var filters = new Dictionary<string, object>
         {
-            ["r.consecutivo_radicado"] = radicado.Trim(),
-            ["r.id_usuario_radicado"] = usuarioId
+            ["r.consecutivo_radicado"] = radicado.Trim()
         };
+        if (usuarioId.HasValue)
+            filters["r.id_usuario_radicado"] = usuarioId.Value;
         if (!string.IsNullOrWhiteSpace(tipo))
             filters["t.tipo_tramite_entrante_saliente"] =
                 string.Equals(tipo.Trim(), "entrante", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
@@ -111,12 +114,11 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
 
     public async Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
-        string documentAlias, string usuarioLogin, CancellationToken cancellationToken)
+        string documentAlias, CancellationToken cancellationToken, string? usuarioLogin = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(radicado);
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentAlias);
-        ArgumentException.ThrowIfNullOrWhiteSpace(usuarioLogin);
         if (idRutaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idRutaWorkflow));
         if (idTareaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idTareaWorkflow));
 
@@ -141,21 +143,24 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         if (!string.Equals(tasks[0].Radicado?.Trim(), radicado.Trim(), StringComparison.OrdinalIgnoreCase))
             return new(ContextoDocumentalQueryStatus.WorkflowMismatch, []);
 
-        var accessRows = await QueryAsync<WorkflowAccessRow>(new QueryOptions
+        if (!string.IsNullOrWhiteSpace(usuarioLogin))
         {
-            DefaultAlias = workflowAlias.Trim(),
-            TableName = "wf_gestion_tarea_usuario g",
-            RawSelect = "g.id_gestion_tarea_usuario AS Id",
-            Joins = ["INNER JOIN usuario_workflow u ON u.idU_suario = g.usuario_workflow_idU_suario"],
-            Filters = new()
+            var accessRows = await QueryAsync<WorkflowAccessRow>(new QueryOptions
             {
-                ["g.inicio_tareas_workflow_id_Tarea"] = idTareaWorkflow,
-                ["u.login_Usuario"] = usuarioLogin.Trim()
-            },
-            Limit = 1
-        }, cancellationToken).ConfigureAwait(false);
-        if (accessRows.Length == 0)
-            return new(ContextoDocumentalQueryStatus.Forbidden, []);
+                DefaultAlias = workflowAlias.Trim(),
+                TableName = "wf_gestion_tarea_usuario g",
+                RawSelect = "g.id_gestion_tarea_usuario AS Id",
+                Joins = ["INNER JOIN usuario_workflow u ON u.idU_suario = g.usuario_workflow_idU_suario"],
+                Filters = new()
+                {
+                    ["g.inicio_tareas_workflow_id_Tarea"] = idTareaWorkflow,
+                    ["u.login_Usuario"] = usuarioLogin.Trim()
+                },
+                Limit = 1
+            }, cancellationToken).ConfigureAwait(false);
+            if (accessRows.Length == 0)
+                return new(ContextoDocumentalQueryStatus.Forbidden, []);
+        }
 
         var cabinets = await QueryAsync<CabinetRow>(new QueryOptions
         {
