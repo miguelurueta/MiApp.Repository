@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.ContextoDocumental;
 
-public enum ContextoDocumentalQueryStatus { Ready, NotFound, Ambiguous, InvalidConfiguration, WorkflowMismatch }
+public enum ContextoDocumentalQueryStatus { Ready, NotFound, Forbidden, Ambiguous, InvalidConfiguration, WorkflowMismatch }
 
 public sealed record ContextoDocumentalQueryResult(
     ContextoDocumentalQueryStatus Status,
@@ -13,10 +13,10 @@ public sealed record ContextoDocumentalQueryResult(
 public interface IContextoDocumentalRepository
 {
     Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
-        string radicado, string? tipo, string defaultAlias, CancellationToken cancellationToken);
+        string radicado, string? tipo, int usuarioId, string defaultAlias, CancellationToken cancellationToken);
     Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
-        string documentAlias, CancellationToken cancellationToken);
+        string documentAlias, string usuarioLogin, CancellationToken cancellationToken);
     Task<bool> HasDocumentRelationFieldAsync(
         string nombreGabinete, string documentAlias, CancellationToken cancellationToken);
 }
@@ -27,15 +27,17 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         "^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public async Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
-        string radicado, string? tipo, string defaultAlias, CancellationToken cancellationToken)
+        string radicado, string? tipo, int usuarioId, string defaultAlias, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(radicado);
         ArgumentException.ThrowIfNullOrWhiteSpace(defaultAlias);
+        if (usuarioId <= 0) throw new ArgumentOutOfRangeException(nameof(usuarioId));
         cancellationToken.ThrowIfCancellationRequested();
 
         var filters = new Dictionary<string, object>
         {
-            ["r.consecutivo_radicado"] = radicado.Trim()
+            ["r.consecutivo_radicado"] = radicado.Trim(),
+            ["r.id_usuario_radicado"] = usuarioId
         };
         if (!string.IsNullOrWhiteSpace(tipo))
             filters["t.tipo_tramite_entrante_saliente"] =
@@ -53,7 +55,22 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         if (!result.Success) throw new InvalidOperationException("Document context query failed.");
 
         var rows = result.Data?.ToArray() ?? [];
-        if (rows.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
+        if (rows.Length == 0)
+        {
+            var existence = await crud.GetAllAsync<RadicacionRow>(new QueryOptions
+            {
+                DefaultAlias = defaultAlias.Trim(),
+                TableName = "ra_rad_estados_modulo_radicacion r",
+                RawSelect = "r.consecutivo_radicado AS Radicado",
+                Filters = new() { ["r.consecutivo_radicado"] = radicado.Trim() },
+                Limit = 1
+            }).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!existence.Success) throw new InvalidOperationException("Document context existence query failed.");
+            return new(existence.Data?.Any() == true
+                ? ContextoDocumentalQueryStatus.Forbidden
+                : ContextoDocumentalQueryStatus.NotFound, []);
+        }
         var candidates = rows.Select(x => new ContextoDocumentalCandidate
         {
             Radicado = x.Radicado?.Trim() ?? string.Empty,
@@ -94,11 +111,12 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
 
     public async Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
-        string documentAlias, CancellationToken cancellationToken)
+        string documentAlias, string usuarioLogin, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(radicado);
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentAlias);
+        ArgumentException.ThrowIfNullOrWhiteSpace(usuarioLogin);
         if (idRutaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idRutaWorkflow));
         if (idTareaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idTareaWorkflow));
 
@@ -122,6 +140,22 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         if (tasks.Length != 1) return new(ContextoDocumentalQueryStatus.Ambiguous, []);
         if (!string.Equals(tasks[0].Radicado?.Trim(), radicado.Trim(), StringComparison.OrdinalIgnoreCase))
             return new(ContextoDocumentalQueryStatus.WorkflowMismatch, []);
+
+        var accessRows = await QueryAsync<WorkflowAccessRow>(new QueryOptions
+        {
+            DefaultAlias = workflowAlias.Trim(),
+            TableName = "wf_gestion_tarea_usuario g",
+            RawSelect = "g.id_gestion_tarea_usuario AS Id",
+            Joins = ["INNER JOIN usuario_workflow u ON u.idU_suario = g.usuario_workflow_idU_suario"],
+            Filters = new()
+            {
+                ["g.inicio_tareas_workflow_id_Tarea"] = idTareaWorkflow,
+                ["u.login_Usuario"] = usuarioLogin.Trim()
+            },
+            Limit = 1
+        }, cancellationToken).ConfigureAwait(false);
+        if (accessRows.Length == 0)
+            return new(ContextoDocumentalQueryStatus.Forbidden, []);
 
         var cabinets = await QueryAsync<CabinetRow>(new QueryOptions
         {
@@ -165,4 +199,5 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
     private sealed class RouteRow { public string? RouteName { get; init; } }
     private sealed class TaskRow { public string? Radicado { get; init; } public int IdGabinete { get; init; } }
     private sealed class CabinetRow { public string? NombreGabinete { get; init; } }
+    private sealed class WorkflowAccessRow { public long Id { get; init; } }
 }
