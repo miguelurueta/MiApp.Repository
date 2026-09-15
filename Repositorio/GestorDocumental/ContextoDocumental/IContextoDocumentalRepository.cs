@@ -13,10 +13,10 @@ public sealed record ContextoDocumentalQueryResult(
 public interface IContextoDocumentalRepository
 {
     Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
-        string radicado, string? tipo, int usuarioId, string defaultAlias, CancellationToken cancellationToken);
+        string radicado, string? tipo, int usuarioId, string defaultAlias, CancellationToken cancellationToken = default);
     Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
-        string documentAlias, string usuarioLogin, CancellationToken cancellationToken);
+        string documentAlias, string usuarioLogin, CancellationToken cancellationToken = default);
     Task<bool> HasDocumentRelationFieldAsync(
         string nombreGabinete, string documentAlias, CancellationToken cancellationToken);
 }
