@@ -6,6 +6,8 @@ namespace MiApp.Repository.Repositorio.Email;
 public interface IRepositorioCorreo
 {
     Task<AppResponses<int>> RegistrarEnvioAtomicoAsync(RaEmailOutbox entity, string defaultDbAlias, CancellationToken cancellationToken = default);
+    Task<AppResponses<int>> RegistrarDespachoAtomicoAsync(RaEmailOutbox outbox, RaEmailIdempotencia idempotency,
+        RaEmailEstado initialState, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailOutbox?>> ObtenerEnvioPorIdempotenciaAsync(string idempotencyKey, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailProceso?>> ObtenerProcesoAsync(string codigoProceso, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailProveedor?>> ObtenerProveedorAsync(string codigoProveedor, string defaultDbAlias, CancellationToken cancellationToken = default);
