@@ -28,6 +28,11 @@ namespace MiApp.Repository.DataAccess
         QueryOptions CreateQuery();
        
     }
+    public interface IDapperCrudDispatchTransactionEngine
+    {
+        Task<QueryResult<int>> InsertDispatchAtomicAsync(QueryOptions outbox, QueryOptions idempotency,
+            QueryOptions initialState, CancellationToken cancellationToken = default);
+    }
     public interface IDapperCrudTransactionalEngine
     {
         Task<QueryResult<long>> InsertLongBeginTransV2Async(QueryOptions option, IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken);
@@ -35,7 +40,7 @@ namespace MiApp.Repository.DataAccess
         Task<QueryResult<bool>> UpdateExactBeginTransV2Async(QueryOptions option, IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken);
     }
 
-    public partial class DapperCrudEngine : IDapperCrudEngine, IDapperCrudTransactionalEngine
+    public partial class DapperCrudEngine : IDapperCrudEngine, IDapperCrudTransactionalEngine, IDapperCrudDispatchTransactionEngine
     {
         public IDbConnectionFactory DBconexion { get; set; }
         public QueryOptions _QueryOptions { get; set; } = new QueryOptions();
