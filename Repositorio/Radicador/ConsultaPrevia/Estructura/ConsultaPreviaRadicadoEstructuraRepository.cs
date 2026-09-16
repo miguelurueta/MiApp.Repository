@@ -33,18 +33,12 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Estructura
             var options = new QueryOptions
             {
                 TableName = "detalle_plantilla_radicado",
-                Columns =
-                [
-                    "System_Plantilla_Radicado_id_Plantilla AS IdPlantilla",
-                    "Campo_Plantilla AS NombreCampo",
-                    "Alias_Campo AS Etiqueta",
-                    "Tipo_Campo AS TipoCampo",
-                    "Comportamiento_Campo AS ComportamientoCampo",
-                    "Orden_Campo AS Orden",
-                    "Estado_Campo AS Visible",
-                    "Campo_Obligatorio AS Requerido",
-                    "tam_campo AS LongitudMaxima"
-                ],
+                RawSelect = "System_Plantilla_Radicado_id_Plantilla AS IdPlantilla, "
+                    + "Campo_Plantilla AS NombreCampo, Alias_Campo AS Etiqueta, Tipo_Campo AS TipoCampo, "
+                    + "Comportamiento_Campo AS ComportamientoCampo, "
+                    + "CASE WHEN Campo_Plantilla IN ('CITARADICADO', 'FECHALIMITERESPUESTA') THEN 1 ELSE 0 END AS CampoSistema, "
+                    + "Orden_Campo AS Orden, Estado_Campo AS Visible, Campo_Obligatorio AS Requerido, "
+                    + "tam_campo AS LongitudMaxima",
                 Filters = new Dictionary<string, object>
                 {
                     ["System_Plantilla_Radicado_id_Plantilla"] = query.IdPlantilla
