@@ -10,14 +10,51 @@ public sealed record ContextoDocumentalQueryResult(
     ContextoDocumentalQueryStatus Status,
     IReadOnlyList<ContextoDocumentalCandidate> Candidates);
 
+public sealed record WorkflowTaskContext(
+    int IdTareaWorkflow,
+    string Radicado,
+    int IdGabinete,
+    int IdActividad,
+    int? IdUsuarioWorkflow,
+    DateTime? FechaSeleccion,
+    DateTime? FechaFin,
+    int EstadoTarea,
+    int EstadoModuloRadicado,
+    int EstadoActividadModuloRadicado,
+    string TipoActividad);
+
+public sealed record WorkflowTaskContextQueryResult(
+    ContextoDocumentalQueryStatus Status,
+    string? RouteName,
+    IReadOnlyList<WorkflowTaskContext> Tasks);
+
+public sealed class WorkflowRouteRow { public string? RouteName { get; init; } }
+public sealed class WorkflowTaskRow
+{
+    public int IdTareaWorkflow { get; init; }
+    public string? Radicado { get; init; }
+    public int IdGabinete { get; init; }
+    public int IdActividad { get; init; }
+    public int? IdUsuarioWorkflow { get; init; }
+    public DateTime? FechaSeleccion { get; init; }
+    public DateTime? FechaFin { get; init; }
+    public int EstadoTarea { get; init; }
+    public int EstadoModuloRadicado { get; init; }
+    public int EstadoActividadModuloRadicado { get; init; }
+    public string? TipoActividad { get; init; }
+}
+
 public interface IContextoDocumentalRepository
 {
     Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
         string radicado, string? tipo, string defaultAlias, CancellationToken cancellationToken,
         int? usuarioId = null);
-    Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
+    Task<WorkflowTaskContextQueryResult> ResolveWorkflowTaskAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
-        string documentAlias, CancellationToken cancellationToken, string? usuarioLogin = null);
+        CancellationToken cancellationToken);
+    Task<ContextoDocumentalQueryResult> ResolveWorkflowCabinetAsync(
+        WorkflowTaskContext task, string workflowAlias, string documentAlias,
+        CancellationToken cancellationToken);
     Task<bool> HasDocumentRelationFieldAsync(
         string nombreGabinete, string documentAlias, CancellationToken cancellationToken);
 }
@@ -112,61 +149,76 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         return true;
     }
 
-    public async Task<ContextoDocumentalQueryResult> ResolveWorkflowAsync(
+    public async Task<WorkflowTaskContextQueryResult> ResolveWorkflowTaskAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
-        string documentAlias, CancellationToken cancellationToken, string? usuarioLogin = null)
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(radicado);
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
-        ArgumentException.ThrowIfNullOrWhiteSpace(documentAlias);
         if (idRutaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idRutaWorkflow));
         if (idTareaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idTareaWorkflow));
 
-        var routes = await QueryAsync<RouteRow>(new QueryOptions
+        var routes = await QueryAsync<WorkflowRouteRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias.Trim(), TableName = "rutas_workflow",
             RawSelect = "CAST(Nombre_Ruta AS CHAR) AS RouteName", Filters = new() { ["id_Ruta"] = idRutaWorkflow }, Limit = 2
         }, cancellationToken).ConfigureAwait(false);
-        if (routes.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
+        if (routes.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, null, []);
         if (routes.Length != 1 || !SafeIdentifier.IsMatch(routes[0].RouteName ?? string.Empty))
-            return new(ContextoDocumentalQueryStatus.InvalidConfiguration, []);
+            return new(ContextoDocumentalQueryStatus.InvalidConfiguration, null, []);
 
-        var tasks = await QueryAsync<TaskRow>(new QueryOptions
+        var routeName = routes[0].RouteName!.Trim();
+        var tasks = await QueryAsync<WorkflowTaskRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias.Trim(),
-            TableName = $"DAT_ADIC_TAR{routes[0].RouteName}",
-            RawSelect = "RADICADO AS Radicado, ID_GABINETE AS IdGabinete",
-            Filters = new() { ["INICIO_TAREAS_WORKFLOW_ID_TAREA"] = idTareaWorkflow }, Limit = 2
-        }, cancellationToken).ConfigureAwait(false);
-        if (tasks.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
-        if (tasks.Length != 1) return new(ContextoDocumentalQueryStatus.Ambiguous, []);
-        if (!string.Equals(tasks[0].Radicado?.Trim(), radicado.Trim(), StringComparison.OrdinalIgnoreCase))
-            return new(ContextoDocumentalQueryStatus.WorkflowMismatch, []);
-
-        if (!string.IsNullOrWhiteSpace(usuarioLogin))
-        {
-            var accessRows = await QueryAsync<WorkflowAccessRow>(new QueryOptions
+            TableName = "estados_tarea_workflow etw",
+            RawSelect = "etw.Inicio_Tareas_Workflow_id_Tarea AS IdTareaWorkflow, DAT.RADICADO AS Radicado, DAT.ID_GABINETE AS IdGabinete, etw.id_actividad AS IdActividad, etw.id_usuario AS IdUsuarioWorkflow, etw.Fecha_Seleccion AS FechaSeleccion, etw.Fecha_Fin AS FechaFin, etw.estado_tarea AS EstadoTarea, DAT.estado_modulo_radicado AS EstadoModuloRadicado, etw.ESTADO_ACTIVIDA_MODULO_RAD AS EstadoActividadModuloRadicado, agw.Tipo_Actividad AS TipoActividad",
+            Joins =
+            [
+                $"INNER JOIN DAT_ADIC_TAR{routeName} DAT ON DAT.INICIO_TAREAS_WORKFLOW_ID_TAREA = etw.Inicio_Tareas_Workflow_id_Tarea",
+                "INNER JOIN listado_actividades_workflow law ON law.Id_Actividad = etw.Id_Actividad",
+                "INNER JOIN actividades_generales_workflow agw ON agw.Id_Actividad_General = law.Actividades_Generales_Workflow_Id_Actividad_General"
+            ],
+            Filters = new()
             {
-                DefaultAlias = workflowAlias.Trim(),
-                TableName = "wf_gestion_tarea_usuario g",
-                RawSelect = "g.id_gestion_tarea_usuario AS Id",
-                Joins = ["INNER JOIN usuario_workflow u ON u.idU_suario = g.usuario_workflow_idU_suario"],
-                Filters = new()
-                {
-                    ["g.inicio_tareas_workflow_id_Tarea"] = idTareaWorkflow,
-                    ["u.login_Usuario"] = usuarioLogin.Trim()
-                },
-                Limit = 1
-            }, cancellationToken).ConfigureAwait(false);
-            if (accessRows.Length == 0)
-                return new(ContextoDocumentalQueryStatus.Forbidden, []);
-        }
+                ["etw.Inicio_Tareas_Workflow_id_Tarea"] = idTareaWorkflow,
+                ["etw.ESTADO_TAREA"] = 0,
+                ["etw.ESTADO_ACTIVIDA_MODULO_RAD"] = 0
+            },
+            AdvancedFilters =
+            [
+                new AdvancedFilterCondition { Column = "etw.Fecha_Seleccion", Operators = "IS NULL", Value = 0 },
+                new AdvancedFilterCondition { Column = "etw.Fecha_Fin", Operators = "IS NULL", Value = 0 }
+            ]
+        }, cancellationToken).ConfigureAwait(false);
+        if (tasks.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, routeName, []);
+        if (tasks.Length != 1) return new(ContextoDocumentalQueryStatus.Ambiguous, routeName, []);
+        if (!string.Equals(tasks[0].Radicado?.Trim(), radicado.Trim(), StringComparison.OrdinalIgnoreCase))
+            return new(ContextoDocumentalQueryStatus.WorkflowMismatch, routeName, []);
+
+        var task = tasks[0];
+        return new(ContextoDocumentalQueryStatus.Ready, routeName,
+        [
+            new WorkflowTaskContext(task.IdTareaWorkflow, task.Radicado!.Trim(), task.IdGabinete,
+                task.IdActividad, task.IdUsuarioWorkflow, task.FechaSeleccion, task.FechaFin,
+                task.EstadoTarea, task.EstadoModuloRadicado, task.EstadoActividadModuloRadicado,
+                task.TipoActividad?.Trim() ?? string.Empty)
+        ]);
+    }
+
+    public async Task<ContextoDocumentalQueryResult> ResolveWorkflowCabinetAsync(
+        WorkflowTaskContext task, string workflowAlias, string documentAlias,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentAlias);
 
         var cabinets = await QueryAsync<CabinetRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias.Trim(), TableName = "configuracion_gabinete",
             RawSelect = "CAST(Nombre_Gabinete AS CHAR) AS NombreGabinete",
-            Filters = new() { ["id_Gabinete"] = tasks[0].IdGabinete }, Limit = 2
+            Filters = new() { ["id_Gabinete"] = task.IdGabinete }, Limit = 2
         }, cancellationToken).ConfigureAwait(false);
         if (cabinets.Length == 0) return new(ContextoDocumentalQueryStatus.NotFound, []);
         if (cabinets.Length != 1 || string.IsNullOrWhiteSpace(cabinets[0].NombreGabinete))
@@ -177,9 +229,9 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         if (!hasRelationField) return new(ContextoDocumentalQueryStatus.InvalidConfiguration, []);
         var candidate = new ContextoDocumentalCandidate
         {
-            Radicado = tasks[0].Radicado!.Trim(), NombreGabinete = cabinets[0].NombreGabinete!.Trim(),
+            Radicado = task.Radicado, NombreGabinete = cabinets[0].NombreGabinete!.Trim(),
             CampoRadicado = ContextoDocumentalPolicyCatalog.DocumentRelationField,
-            IdTareaWorkflow = idTareaWorkflow, BusinessKey = tasks[0].Radicado!.Trim()
+            IdTareaWorkflow = task.IdTareaWorkflow, BusinessKey = task.Radicado
         };
         return new(ContextoDocumentalQueryStatus.Ready, [candidate]);
     }
@@ -201,8 +253,5 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         public int? IdTareaWorkflow { get; init; }
     }
     private sealed class FieldRow { public string? CampoRadicado { get; init; } }
-    private sealed class RouteRow { public string? RouteName { get; init; } }
-    private sealed class TaskRow { public string? Radicado { get; init; } public int IdGabinete { get; init; } }
     private sealed class CabinetRow { public string? NombreGabinete { get; init; } }
-    private sealed class WorkflowAccessRow { public long Id { get; init; } }
 }
