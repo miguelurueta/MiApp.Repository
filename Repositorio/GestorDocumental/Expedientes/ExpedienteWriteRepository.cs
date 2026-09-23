@@ -26,8 +26,33 @@ public sealed record ExpedienteWriteResult(
     int IdExpediente, int Consecutivo, string CodigoCorto,
     string CodigoUnico, int Disco, string RutaBase);
 
+public sealed record ExpedienteEditRecord(
+    int IdExpediente, string CodigoUnico, string? NombreExpediente,
+    string? AliasExpediente, int EstadoExpediente, int EstadoPublico,
+    int IdUsuarioGestion, int? IdAutoRegistro, int? IdTipoExpediente,
+    int? IdTipoUnidadDocumental, int? IdInstrumento, int? IdCiclo,
+    int? IdFondo, int? IdOrganigrama, int? IdArea, int? IdSerie,
+    int? IdSubSerie, DateTime? FechaExtremaInicial, DateTime? FechaExtremaFinal,
+    int? NumeroFolios, string? NombreResponsable, string? IdentificacionResponsable,
+    int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
+    DateTime? FechaRetencionCentral, DateTime? FechaRegistro);
+
+public sealed record ExpedienteEditCommand(
+    int IdExpediente, int UsuarioId, int EmpresaId, string Usuario, string Ip,
+    string NombreExpediente, string? AliasExpediente, int IdTipoExpediente,
+    int IdTipoUnidadDocumental, int IdInstrumento, int IdCiclo, int? IdFondo,
+    int IdOrganigrama, int IdArea, int IdSerie, int? IdSubSerie,
+    DateTime FechaExtremaInicial, DateTime? FechaExtremaFinal, int NumeroFolios,
+    int? IdResponsable, int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
+    DateTime? FechaRetencionCentral, ExpedienteCreateLookup Lookup);
+
+public sealed record ExpedienteEditResult(int IdExpediente, string CodigoUnico, bool Updated);
+
 public interface IExpedienteWriteRepository
 {
+    Task<ExpedienteEditRecord?> GetForEditAsync(int idExpediente, string alias,
+        CancellationToken cancellationToken);
+
     Task<ExpedienteCreateLookup?> ResolveLookupAsync(
         int idTipoExpediente, int idTipoUnidadDocumental, int idInstrumento,
         int idCiclo, int? idFondo, int idOrganigrama, int idArea,
@@ -39,6 +64,9 @@ public interface IExpedienteWriteRepository
         ExpedienteWriteCommand command, string alias,
         Func<ExpedienteWriteResult, CancellationToken, Task<string>> initializeXml,
         Func<string, CancellationToken, Task> compensateXml,
+        CancellationToken cancellationToken);
+
+    Task<ExpedienteEditResult> UpdateAsync(ExpedienteEditCommand command, string alias,
         CancellationToken cancellationToken);
 }
 
@@ -54,6 +82,58 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
         _engine = engine;
         _transactional = transactional;
         _connections = connections;
+    }
+
+    public async Task<ExpedienteEditRecord?> GetForEditAsync(int idExpediente, string alias,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await _engine.GetAllAsync<ExpedienteEditRow>(new QueryOptions
+        {
+            TableName = "expediente_archivo",
+            DefaultAlias = alias,
+            Filters = new() { ["ID_EXPEDIENTE"] = idExpediente },
+            Columns =
+            [
+                "ID_EXPEDIENTE AS IdExpediente",
+                "CODIGO_UNICO AS CodigoUnico",
+                "TEMA_EXPEDIENTE AS NombreExpediente",
+                "ALEAS_EXPEDIENTE AS AliasExpediente",
+                "ESTADO_ARCHIVO_EXPEDIENTE AS EstadoExpediente",
+                "Estado_Publico_Sub_Expediente AS EstadoPublico",
+                "ID_USUARIO_GESTION AS IdUsuarioGestion",
+                "ra_auto_registro_expediente_id_auto_registro AS IdAutoRegistro",
+                "RA_TIP_EXPE_ID_TIPO_EXPEDIENTE AS IdTipoExpediente",
+                "ID_TIPO_UNIDAD_DOCUMENTAL AS IdTipoUnidadDocumental",
+                "id_instrumento AS IdInstrumento",
+                "Id_tipos_ciclo_archivo AS IdCiclo",
+                "ID_FONDO AS IdFondo",
+                "CODIGO_AREA_TRD AS IdArea",
+                "CODIGO_SERIE_TRD AS IdSerie",
+                "CODIGO_SUB_SERIE_TRD AS IdSubSerie",
+                "FECHA_EXTREMA_INICIAL AS FechaExtremaInicial",
+                "FECHA_EXTREMA_FINAL AS FechaExtremaFinal",
+                "NUMERO_FOLIOS_CONTENIDOS AS NumeroFolios",
+                "NOMBRE_RESPONSABLE_EXPEDIENTE AS NombreResponsable",
+                "IDENFICACION_RESPONSABLE_EXPEDIENTE AS IdentificacionResponsable",
+                "TIPO_UNIDAD_ID_TIPO AS IdUnidadConservacion",
+                "fecha_ret_gestion AS FechaRetencionGestion",
+                "fecha_ret_central AS FechaRetencionCentral",
+                "fecha_registro AS FechaRegistro"
+            ],
+            Limit = 1
+        });
+        if (!result.Success) throw new InvalidOperationException("EXPEDIENTE_EDIT_READ_FAILED");
+        var row = result.Data.FirstOrDefault();
+        return row is null ? null : new ExpedienteEditRecord(
+            row.IdExpediente, row.CodigoUnico ?? string.Empty, row.NombreExpediente,
+            row.AliasExpediente, row.EstadoExpediente, row.EstadoPublico,
+            row.IdUsuarioGestion, row.IdAutoRegistro, row.IdTipoExpediente,
+            row.IdTipoUnidadDocumental, row.IdInstrumento, row.IdCiclo, row.IdFondo,
+            row.IdOrganigrama, row.IdArea, row.IdSerie, row.IdSubSerie,
+            row.FechaExtremaInicial, row.FechaExtremaFinal, row.NumeroFolios,
+            row.NombreResponsable, row.IdentificacionResponsable, row.IdUnidadConservacion,
+            row.FechaRetencionGestion, row.FechaRetencionCentral, row.FechaRegistro);
     }
 
     public async Task<ExpedienteCreateLookup?> ResolveLookupAsync(
@@ -226,6 +306,79 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
         }
     }
 
+    public async Task<ExpedienteEditResult> UpdateAsync(ExpedienteEditCommand command, string alias,
+        CancellationToken cancellationToken)
+    {
+        using var connection = await _connections.GetOpenConnectionAsync(alias);
+        using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+        try
+        {
+            var update = await _transactional.UpdateExactBeginTransV2Async(new QueryOptions
+            {
+                TableName = "expediente_archivo",
+                Filters = new() { ["ID_EXPEDIENTE"] = command.IdExpediente },
+                UpdateValues = new()
+                {
+                    ["FECHA_EXTREMA_INICIAL"] = command.FechaExtremaInicial.Date,
+                    ["FECHA_EXTREMA_FINAL"] = command.FechaExtremaFinal?.Date,
+                    ["TEMA_EXPEDIENTE"] = command.NombreExpediente,
+                    ["NOMBRE_AREA_TRD"] = command.Lookup.Area,
+                    ["CODIGO_AREA_TRD"] = command.IdArea,
+                    ["NOMBRE_SERIE_TRD"] = command.Lookup.Serie,
+                    ["CODIGO_SERIE_TRD"] = command.IdSerie,
+                    ["NOMBRE_SUBSERIE_TRD"] = command.Lookup.SubSerie,
+                    ["CODIGO_SUB_SERIE_TRD"] = command.IdSubSerie,
+                    ["ASUNTO_EXPEDIENTE"] = command.NombreExpediente,
+                    ["RA_TIP_EXPE_ID_TIPO_EXPEDIENTE"] = command.IdTipoExpediente,
+                    ["TIPO_EXPEDIENTE"] = command.IdTipoExpediente,
+                    ["NUMERO_FOLIOS_CONTENIDOS"] = command.NumeroFolios,
+                    ["TIPO_UNIDAD_ID_TIPO"] = command.IdUnidadConservacion,
+                    ["TIPO_UNIDAD_CONSERVACION"] = command.Lookup.UnidadConservacion,
+                    ["ID_TIPO_UNIDAD_DOCUMENTAL"] = command.IdTipoUnidadDocumental,
+                    ["NOMBRE_TIPO_UNIDAD_DOCUMENTAL"] = command.Lookup.TipoUnidadDocumental,
+                    ["ID_FONDO"] = command.IdFondo,
+                    ["NOMBRE_FONDO"] = command.Lookup.Fondo,
+                    ["Id_tipos_ciclo_archivo"] = command.IdCiclo,
+                    ["NOMBRE_CICLO_ARCHIVO"] = command.Lookup.Ciclo,
+                    ["NOMBRE_RESPONSABLE_EXPEDIENTE"] = command.Lookup.Responsable,
+                    ["IDENFICACION_RESPONSABLE_EXPEDIENTE"] = command.Lookup.IdentificacionResponsable,
+                    ["ALEAS_EXPEDIENTE"] = command.AliasExpediente,
+                    ["fecha_ret_central"] = command.FechaRetencionCentral,
+                    ["fecha_ret_gestion"] = command.FechaRetencionGestion,
+                    ["id_instrumento"] = command.IdInstrumento,
+                    ["fecha_registro"] = DateTime.UtcNow
+                }
+            }, connection, transaction, cancellationToken);
+            if (!update.Success || update.Data.FirstOrDefault() != true)
+                throw new InvalidOperationException("EXPEDIENTE_UPDATE_FAILED");
+
+            var log = InsertOptions("ra_log_expediente", string.Empty, new()
+            {
+                ["desc_op"] = "EDITA UNIDAD",
+                ["USER_OPER"] = command.Usuario,
+                ["ID_USER"] = command.UsuarioId,
+                ["DATE_TRANS"] = DateTime.UtcNow.Date,
+                ["ID_UNIDAD"] = command.IdExpediente,
+                ["IP_TRANS"] = command.Ip,
+                ["HORA_REGISTRO"] = DateTime.UtcNow,
+                ["MODULO_REGISTRO"] = "DOCUARCHI_API",
+                ["CAMPOS"] = "EDICION EXPEDIENTE"
+            });
+            var logged = await _transactional.InsertExactBeginTransV2Async(log, connection, transaction, cancellationToken);
+            if (!logged.Success || logged.Data.FirstOrDefault() <= 0)
+                throw new InvalidOperationException("EXPEDIENTE_LOG_FAILED");
+
+            transaction.Commit();
+            var current = await GetForEditAsync(command.IdExpediente, alias, cancellationToken);
+            return new ExpedienteEditResult(command.IdExpediente, current?.CodigoUnico ?? string.Empty, true);
+        }
+        catch
+        {
+            try { transaction.Rollback(); } catch { }
+            throw;
+        }
+    }
+
     private async Task<T?> OneAsync<T>(string table, string alias,
         Dictionary<string, object> filters, List<string> columns) where T : class
     {
@@ -254,4 +407,33 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
     private sealed class PersonLookup { public string? Name { get; init; } public string? Identification { get; init; } }
     private sealed class RouteLookup { public int Disk { get; init; } public string? Path { get; init; } }
     private sealed class IntLookup { public int Value { get; init; } }
+    private sealed class ExpedienteEditRow
+    {
+        public int IdExpediente { get; init; }
+        public string? CodigoUnico { get; init; }
+        public string? NombreExpediente { get; init; }
+        public string? AliasExpediente { get; init; }
+        public int EstadoExpediente { get; init; }
+        public int EstadoPublico { get; init; }
+        public int IdUsuarioGestion { get; init; }
+        public int? IdAutoRegistro { get; init; }
+        public int? IdTipoExpediente { get; init; }
+        public int? IdTipoUnidadDocumental { get; init; }
+        public int? IdInstrumento { get; init; }
+        public int? IdCiclo { get; init; }
+        public int? IdFondo { get; init; }
+        public int? IdOrganigrama { get; init; }
+        public int? IdArea { get; init; }
+        public int? IdSerie { get; init; }
+        public int? IdSubSerie { get; init; }
+        public DateTime? FechaExtremaInicial { get; init; }
+        public DateTime? FechaExtremaFinal { get; init; }
+        public int? NumeroFolios { get; init; }
+        public string? NombreResponsable { get; init; }
+        public string? IdentificacionResponsable { get; init; }
+        public int? IdUnidadConservacion { get; init; }
+        public DateTime? FechaRetencionGestion { get; init; }
+        public DateTime? FechaRetencionCentral { get; init; }
+        public DateTime? FechaRegistro { get; init; }
+    }
 }
