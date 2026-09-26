@@ -8,42 +8,28 @@ public sealed class DapperCrudWorkflowSuccessorTaskStore(
     IDapperCrudTransactionalEngine crud,
     IWorkflowDatabaseDialect dialect) : IWorkflowSuccessorTaskStore
 {
-    public async Task<long> InsertStartAsync(TrustedWorkflowSuccessorInstruction instruction, WorkflowTransitionScope scope, CancellationToken cancellationToken)
+    public async Task<long> InsertActiveStateAsync(long workflowTaskId, TrustedWorkflowSuccessorInstruction instruction, WorkflowTransitionScope scope, CancellationToken cancellationToken)
     {
-        var options = InsertOptions(dialect.WorkflowCrudTable("inicio_tareas_workflow"), "id_Tarea", new Dictionary<string, object>
-        {
-            ["Rutas_Workflow_id_Ruta"] = instruction.RouteId,
-            ["Fecha_Ini_Workflow"] = DateTime.UtcNow,
-            ["Flag_sistema"] = 1,
-            ["id_dat_ext"] = instruction.DataExtensionId
-        });
-        var result = await crud.InsertLongBeginTransV2Async(options, scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
-        if (!result.Success || result.TotalRecords != 1 || result.Data.SingleOrDefault() <= 0)
-            throw new InvalidOperationException("The workflow successor start must create exactly one persistent row.");
-        return result.Data.Single();
-    }
-
-    public async Task<int> InsertActiveStateAsync(long successorTaskId, TrustedWorkflowSuccessorInstruction instruction, WorkflowTransitionScope scope, CancellationToken cancellationToken)
-    {
-        var result = await crud.InsertExactBeginTransV2Async(InsertOptions(
-            dialect.WorkflowCrudTable("estados_tarea_workflow"), string.Empty,
+        var result = await crud.InsertLongBeginTransV2Async(InsertOptions(
+            dialect.WorkflowCrudTable("estados_tarea_workflow"), "id_Estado",
             new Dictionary<string, object>
             {
                 ["Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta"] = instruction.RouteId,
-                ["Inicio_Tareas_Workflow_id_Tarea"] = successorTaskId,
+                ["Inicio_Tareas_Workflow_id_Tarea"] = workflowTaskId,
                 ["Id_Actividad"] = instruction.ActivityId,
                 ["FECHA_INICIO"] = DateTime.UtcNow,
-                ["ESTADO_PRIORIDAD"] = 0,
+                ["ESTADO_PRIORIDAD"] = instruction.StatePriority,
                 ["ESTADO_TAREA"] = 0,
-                ["Id_Usuario"] = instruction.WorkflowUserId.HasValue ? instruction.WorkflowUserId.Value : DBNull.Value,
+                ["Id_Usuario"] = instruction.WorkflowUserId.HasValue ? instruction.WorkflowUserId.Value : null!,
                 ["ID_FLUJO_TRABAJO"] = instruction.FlowId,
                 ["ID_ACTIVIDAD_FLUJO_TRABAJO"] = instruction.FlowActivityId,
                 ["ID_USUARIO_WORKFLOW_FLUJO_TRABAJO"] = instruction.FlowWorkflowUserId,
                 ["ESTADO_RECUPERACION_FLUJO_TRABAJO"] = instruction.RecoveryState,
                 ["ESTADO_ACTIVIDA_MODULO_RAD"] = instruction.RadicacionActivityState
             }), scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
-        if (!result.Success) throw new InvalidOperationException("The workflow successor state insert failed.");
-        return result.TotalRecords ?? 0;
+        if (!result.Success || result.TotalRecords != 1 || result.Data.SingleOrDefault() <= 0)
+            throw new InvalidOperationException($"The workflow successor state insert failed. {result.Message}");
+        return result.Data.Single();
     }
 
     internal static QueryOptions InsertOptions(string table, string identity, Dictionary<string, object> values) => new()
@@ -90,7 +76,7 @@ public sealed class DapperCrudWorkflowTerminationAuditStore(
 {
     public async Task<long> InsertAsync(TrustedWorkflowTerminationAudit audit, WorkflowTransitionScope scope, CancellationToken cancellationToken)
     {
-        var details = $"terminacion=normal;estado_cerrado={audit.ClosedStateId};tarea_sucesora={audit.SuccessorTaskId};radicacion_actualizada={(audit.RadicacionUpdated ? 1 : 0)}";
+        var details = $"terminacion=normal;estado_cerrado={audit.ClosedStateId};estado_sucesor={audit.SuccessorTaskId};radicacion_actualizada={(audit.RadicacionUpdated ? 1 : 0)}";
         var result = await crud.InsertLongBeginTransV2Async(
             DapperCrudWorkflowSuccessorTaskStore.InsertOptions(dialect.WorkflowCrudTable("wf_log_workflow"), "id_log_workflow", new Dictionary<string, object>
             {
@@ -132,10 +118,19 @@ public sealed class DapperCrudWorkflowTaskTransitionStore(
         WorkflowTransitionScope scope,
         CancellationToken cancellationToken)
     {
+        var closedAt = DateTime.UtcNow;
+        var selectedAt = task.SelectedAt ?? closedAt;
+        var selectionDurationMinutes = MinutesBetween(selectedAt, closedAt);
+        var totalDurationMinutes = MinutesBetween(task.StartedAt, closedAt);
         var result = await crud.UpdateExactBeginTransV2Async(new QueryOptions
         {
             TableName = dialect.WorkflowCrudTable("estados_tarea_workflow"),
-            UpdateValues = new() { ["FECHA_FIN"] = DateTime.UtcNow },
+            UpdateValues = new()
+            {
+                ["FECHA_FIN"] = closedAt,
+                ["Duracion_Seleccion_Fin"] = selectionDurationMinutes,
+                ["TOTAL_DURACION_ACTIVIDAD"] = totalDurationMinutes
+            },
             Filters = new()
             {
                 ["id_Estado"] = task.StateId,
@@ -149,6 +144,9 @@ public sealed class DapperCrudWorkflowTaskTransitionStore(
             throw new InvalidOperationException("The workflow task conditional close failed.");
         return result.TotalRecords ?? 0;
     }
+
+    private static long MinutesBetween(DateTime from, DateTime to) =>
+        Convert.ToInt64(Math.Abs((to - from).TotalMinutes));
 }
 
 /// <summary>

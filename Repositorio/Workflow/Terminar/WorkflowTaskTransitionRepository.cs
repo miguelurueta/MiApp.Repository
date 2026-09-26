@@ -20,15 +20,50 @@ public enum WorkflowTaskCloseResolution
 /// Trusted state read under the transition transaction lock. StateId is the
 /// persisted numeric token used to reject stale transition requests.
 /// </summary>
-public sealed record WorkflowLockedActiveTask(
-    long StateId,
-    long TaskId,
-    int RouteId,
-    int ActivityId,
-    int WorkflowUserId,
-    int FlowId,
-    int FlowActivityId,
-    int FlowWorkflowUserId);
+public sealed record WorkflowLockedActiveTask
+{
+    public WorkflowLockedActiveTask()
+    {
+    }
+
+    public WorkflowLockedActiveTask(
+        long StateId,
+        long TaskId,
+        int RouteId,
+        int ActivityId,
+        int WorkflowUserId,
+        int FlowId,
+        int FlowActivityId,
+        int FlowWorkflowUserId,
+        DateTime StartedAt,
+        DateTime? SelectedAt,
+        int Priority)
+    {
+        this.StateId = StateId;
+        this.TaskId = TaskId;
+        this.RouteId = RouteId;
+        this.ActivityId = ActivityId;
+        this.WorkflowUserId = WorkflowUserId;
+        this.FlowId = FlowId;
+        this.FlowActivityId = FlowActivityId;
+        this.FlowWorkflowUserId = FlowWorkflowUserId;
+        this.StartedAt = StartedAt;
+        this.SelectedAt = SelectedAt;
+        this.Priority = Priority;
+    }
+
+    public long StateId { get; set; }
+    public long TaskId { get; set; }
+    public int RouteId { get; set; }
+    public int ActivityId { get; set; }
+    public int WorkflowUserId { get; set; }
+    public int FlowId { get; set; }
+    public int FlowActivityId { get; set; }
+    public int FlowWorkflowUserId { get; set; }
+    public DateTime StartedAt { get; set; }
+    public DateTime? SelectedAt { get; set; }
+    public int Priority { get; set; }
+}
 
 public sealed record WorkflowTaskLockResult(
     WorkflowTaskLockResolution Resolution,
@@ -166,7 +201,10 @@ public sealed class MySqlWorkflowTaskLockReader : IWorkflowTaskLockReader
                 Id_Usuario AS WorkflowUserId,
                 ID_FLUJO_TRABAJO AS FlowId,
                 ID_ACTIVIDAD_FLUJO_TRABAJO AS FlowActivityId,
-                ID_USUARIO_WORKFLOW_FLUJO_TRABAJO AS FlowWorkflowUserId
+                ID_USUARIO_WORKFLOW_FLUJO_TRABAJO AS FlowWorkflowUserId,
+                Fecha_Inicio AS StartedAt,
+                Fecha_Seleccion AS SelectedAt,
+                Estado_Prioridad AS Priority
             FROM estados_tarea_workflow
             WHERE Inicio_Tareas_Workflow_id_Tarea = @TaskId
               AND FECHA_SELECCION IS NOT NULL

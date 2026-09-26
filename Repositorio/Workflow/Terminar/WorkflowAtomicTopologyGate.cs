@@ -309,7 +309,7 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
             cancellationToken: cancellationToken));
 
         var hasCrossSchemaWritePrivilege = HasPrivilege(privilegeRows, topology.WorkflowSchema, "estados_tarea_workflow", "UPDATE")
-            && HasPrivilege(privilegeRows, topology.WorkflowSchema, "inicio_tareas_workflow", "INSERT")
+            && HasPrivilege(privilegeRows, topology.WorkflowSchema, "estados_tarea_workflow", "INSERT")
             && HasPrivilege(privilegeRows, topology.WorkflowSchema, "wf_log_workflow", "INSERT")
             && HasPrivilege(privilegeRows, topology.WorkflowSchema, "workflow_terminaciones_idempotencia", "SELECT")
             && HasPrivilege(privilegeRows, topology.WorkflowSchema, "workflow_terminaciones_idempotencia", "INSERT")
@@ -334,10 +334,25 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
             && (string.Equals(row.Privilege, privilege, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(row.Privilege, "ALL PRIVILEGES", StringComparison.OrdinalIgnoreCase)));
 
-    private sealed record TableEngineRow(string SchemaName, string TableName, string? Engine);
-    // MySQL exposes SEQ_IN_INDEX as UNSIGNED INT and NON_UNIQUE as BIGINT in
-    // information_schema.statistics; keep the projection type-compatible with
-    // the provider so Dapper can materialize physical metadata reliably.
-    private sealed record IndexColumnRow(string IndexName, string ColumnName, uint Sequence, long NonUnique);
-    private sealed record TablePrivilegeRow(string SchemaName, string TableName, string Privilege);
+    private sealed class TableEngineRow
+    {
+        public string SchemaName { get; set; } = string.Empty;
+        public string TableName { get; set; } = string.Empty;
+        public string? Engine { get; set; }
+    }
+
+    private sealed class IndexColumnRow
+    {
+        public string IndexName { get; set; } = string.Empty;
+        public string ColumnName { get; set; } = string.Empty;
+        public long Sequence { get; set; }
+        public long NonUnique { get; set; }
+    }
+
+    private sealed class TablePrivilegeRow
+    {
+        public string SchemaName { get; set; } = string.Empty;
+        public string TableName { get; set; } = string.Empty;
+        public string Privilege { get; set; } = string.Empty;
+    }
 }
