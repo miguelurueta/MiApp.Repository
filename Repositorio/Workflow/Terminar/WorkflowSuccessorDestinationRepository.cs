@@ -2,7 +2,23 @@ using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
 
-public sealed record WorkflowSuccessorGroupRow(int GroupId, int RouteId, int ActivityId);
+public sealed record WorkflowSuccessorGroupRow
+{
+    public WorkflowSuccessorGroupRow()
+    {
+    }
+
+    public WorkflowSuccessorGroupRow(int groupId, int routeId, int activityId)
+    {
+        GroupId = groupId;
+        RouteId = routeId;
+        ActivityId = activityId;
+    }
+
+    public int GroupId { get; set; }
+    public int RouteId { get; set; }
+    public int ActivityId { get; set; }
+}
 
 public interface IWorkflowSuccessorDestinationRepository
 {
@@ -58,5 +74,8 @@ public sealed class WorkflowSuccessorDestinationRepository(IDapperCrudEngine cru
         return result.TotalRecords == 1;
     }
 
-    private sealed record ActiveWorkflowUserRow(int WorkflowUserId);
+    private sealed class ActiveWorkflowUserRow
+    {
+        public int WorkflowUserId { get; set; }
+    }
 }

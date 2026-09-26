@@ -2,13 +2,35 @@ using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
 
-public sealed record WorkflowActivityMetadata(
-    int ActivityId,
-    int GeneralActivityId,
-    string ActivityType,
-    string ActivityTypeName,
-    int ActivityGrouping,
-    bool IsFinalMarker);
+public sealed record WorkflowActivityMetadata
+{
+    public WorkflowActivityMetadata()
+    {
+    }
+
+    public WorkflowActivityMetadata(
+        int activityId,
+        int generalActivityId,
+        string activityType,
+        string activityTypeName,
+        int activityGrouping,
+        bool isFinalMarker)
+    {
+        ActivityId = activityId;
+        GeneralActivityId = generalActivityId;
+        ActivityType = activityType;
+        ActivityTypeName = activityTypeName;
+        ActivityGrouping = activityGrouping;
+        IsFinalMarker = isFinalMarker;
+    }
+
+    public int ActivityId { get; set; }
+    public int GeneralActivityId { get; set; }
+    public string ActivityType { get; set; } = string.Empty;
+    public string ActivityTypeName { get; set; } = string.Empty;
+    public int ActivityGrouping { get; set; }
+    public bool IsFinalMarker { get; set; }
+}
 
 public interface IWorkflowActivityMetadataRepository
 {

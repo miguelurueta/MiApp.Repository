@@ -16,7 +16,7 @@ public sealed class SqlServerWorkflowTopologyMetadataReader : IWorkflowTopologyM
                 CAST(CASE WHEN @Requires=0 OR EXISTS (SELECT 1 FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@RadicacionSchema AND t.name='ra_rad_estados_modulo_radicacion') THEN 1 ELSE 0 END AS bit) AS RadicacionTableIsInnoDb,
                 CAST(CASE WHEN
                     HAS_PERMS_BY_NAME(QUOTENAME(@WorkflowSchema) + N'.[estados_tarea_workflow]', 'OBJECT', 'UPDATE') = 1
-                    AND HAS_PERMS_BY_NAME(QUOTENAME(@WorkflowSchema) + N'.[inicio_tareas_workflow]', 'OBJECT', 'INSERT') = 1
+                    AND HAS_PERMS_BY_NAME(QUOTENAME(@WorkflowSchema) + N'.[estados_tarea_workflow]', 'OBJECT', 'INSERT') = 1
                     AND HAS_PERMS_BY_NAME(QUOTENAME(@WorkflowSchema) + N'.[wf_log_workflow]', 'OBJECT', 'INSERT') = 1
                     AND HAS_PERMS_BY_NAME(QUOTENAME(@WorkflowSchema) + N'.[workflow_terminaciones_idempotencia]', 'OBJECT', 'SELECT') = 1
                     AND HAS_PERMS_BY_NAME(QUOTENAME(@WorkflowSchema) + N'.[workflow_terminaciones_idempotencia]', 'OBJECT', 'INSERT') = 1

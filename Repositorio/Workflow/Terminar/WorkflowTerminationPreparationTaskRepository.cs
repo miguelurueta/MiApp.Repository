@@ -2,18 +2,53 @@ using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
 
-public sealed record WorkflowTerminationPreparationTask(
-    long StateId,
-    long TaskId,
-    int RouteId,
-    int ActivityId,
-    int? WorkflowUserId,
-    int FlowId,
-    int FlowActivityId,
-    int FlowWorkflowUserId,
-    int RecoveryState,
-    int RadicacionActivityState,
-    int DataExtensionId);
+public sealed record WorkflowTerminationPreparationTask
+{
+    public WorkflowTerminationPreparationTask()
+    {
+    }
+
+    public WorkflowTerminationPreparationTask(
+        long stateId,
+        long taskId,
+        int routeId,
+        int activityId,
+        int? workflowUserId,
+        int flowId,
+        int flowActivityId,
+        int flowWorkflowUserId,
+        int recoveryState,
+        int radicacionActivityState,
+        int statePriority,
+        int dataExtensionId)
+    {
+        StateId = stateId;
+        TaskId = taskId;
+        RouteId = routeId;
+        ActivityId = activityId;
+        WorkflowUserId = workflowUserId;
+        FlowId = flowId;
+        FlowActivityId = flowActivityId;
+        FlowWorkflowUserId = flowWorkflowUserId;
+        RecoveryState = recoveryState;
+        RadicacionActivityState = radicacionActivityState;
+        StatePriority = statePriority;
+        DataExtensionId = dataExtensionId;
+    }
+
+    public long StateId { get; set; }
+    public long TaskId { get; set; }
+    public int RouteId { get; set; }
+    public int ActivityId { get; set; }
+    public int? WorkflowUserId { get; set; }
+    public int FlowId { get; set; }
+    public int FlowActivityId { get; set; }
+    public int FlowWorkflowUserId { get; set; }
+    public int RecoveryState { get; set; }
+    public int RadicacionActivityState { get; set; }
+    public int StatePriority { get; set; }
+    public int DataExtensionId { get; set; }
+}
 
 public interface IWorkflowTerminationPreparationTaskRepository
 {
@@ -40,7 +75,7 @@ public sealed class WorkflowTerminationPreparationTaskRepository(
         {
             DefaultAlias = workflowAlias,
             TableName = $"{dialect.WorkflowCrudTable("estados_tarea_workflow")} etw",
-            RawSelect = "etw.id_Estado AS StateId, etw.Inicio_Tareas_Workflow_id_Tarea AS TaskId, etw.Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta AS RouteId, etw.Id_Actividad AS ActivityId, etw.Id_Usuario AS WorkflowUserId, etw.ID_FLUJO_TRABAJO AS FlowId, etw.ID_ACTIVIDAD_FLUJO_TRABAJO AS FlowActivityId, etw.ID_USUARIO_WORKFLOW_FLUJO_TRABAJO AS FlowWorkflowUserId, etw.ESTADO_RECUPERACION_FLUJO_TRABAJO AS RecoveryState, etw.ESTADO_ACTIVIDA_MODULO_RAD AS RadicacionActivityState, itw.id_dat_ext AS DataExtensionId",
+            RawSelect = "etw.id_Estado AS StateId, etw.Inicio_Tareas_Workflow_id_Tarea AS TaskId, etw.Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta AS RouteId, etw.Id_Actividad AS ActivityId, etw.Id_Usuario AS WorkflowUserId, etw.ID_FLUJO_TRABAJO AS FlowId, etw.ID_ACTIVIDAD_FLUJO_TRABAJO AS FlowActivityId, etw.ID_USUARIO_WORKFLOW_FLUJO_TRABAJO AS FlowWorkflowUserId, etw.ESTADO_RECUPERACION_FLUJO_TRABAJO AS RecoveryState, etw.ESTADO_ACTIVIDA_MODULO_RAD AS RadicacionActivityState, etw.ESTADO_PRIORIDAD AS StatePriority, itw.id_dat_ext AS DataExtensionId",
             Joins =
             [
                 $"INNER JOIN {dialect.WorkflowCrudTable("inicio_tareas_workflow")} itw ON itw.id_Tarea = etw.Inicio_Tareas_Workflow_id_Tarea AND itw.Rutas_Workflow_id_Ruta = etw.Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta"

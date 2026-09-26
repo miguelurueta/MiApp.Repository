@@ -54,6 +54,12 @@ public interface IWorkflowIdempotencyRepository
         WorkflowTransitionScope scope,
         CancellationToken cancellationToken);
 
+    Task<WorkflowIdempotencyReservation> ReplayAsync(
+        WorkflowIdempotencyKey key,
+        WorkflowPayloadHash payloadHash,
+        WorkflowTransitionScope scope,
+        CancellationToken cancellationToken);
+
     Task CompleteAsync(
         WorkflowIdempotencyReservation reservation,
         WorkflowPayloadHash payloadHash,
@@ -105,6 +111,54 @@ public sealed class WorkflowIdempotencyRepository : IWorkflowIdempotencyReposito
         {
             throw new InvalidOperationException(
                 "The idempotency duplicate was not available for the transaction lock.");
+        }
+
+        if (!existing.PayloadHash.Equals(payloadHash))
+        {
+            return new WorkflowIdempotencyReservation(
+                WorkflowIdempotencyResolution.Conflict,
+                existing.RecordId,
+                CanonicalResult: null);
+        }
+
+        if (existing.State == WorkflowIdempotencyState.Completed)
+        {
+            if (existing.CanonicalResult is null)
+            {
+                throw new InvalidOperationException(
+                    "A completed idempotency record requires its canonical result.");
+            }
+
+            return new WorkflowIdempotencyReservation(
+                WorkflowIdempotencyResolution.Replay,
+                existing.RecordId,
+                existing.CanonicalResult);
+        }
+
+        return new WorkflowIdempotencyReservation(
+            WorkflowIdempotencyResolution.Proceed,
+            existing.RecordId,
+            CanonicalResult: null);
+    }
+
+    public async Task<WorkflowIdempotencyReservation> ReplayAsync(
+        WorkflowIdempotencyKey key,
+        WorkflowPayloadHash payloadHash,
+        WorkflowTransitionScope scope,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(payloadHash);
+        ArgumentNullException.ThrowIfNull(scope);
+
+        var existing = await _store.ReadForUpdateAsync(key, scope, cancellationToken)
+            .ConfigureAwait(false);
+        if (existing is null)
+        {
+            return new WorkflowIdempotencyReservation(
+                WorkflowIdempotencyResolution.Proceed,
+                RecordId: null,
+                CanonicalResult: null);
         }
 
         if (!existing.PayloadHash.Equals(payloadHash))
