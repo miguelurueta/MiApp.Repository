@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using MiApp.Repository.DataAccess;
 
@@ -29,11 +30,40 @@ public sealed record WorkflowVirtualDestinationResult(
 public sealed record WorkflowVirtualRouteConfiguration(string RouteName, string RadicadoField);
 public sealed record WorkflowVirtualRadicadoRow(string Radicado);
 public sealed record WorkflowVirtualRadicacionRegistryRow(string TemplateName);
-public sealed record WorkflowVirtualManagementUserRow(int ManagementUserId);
-public sealed record WorkflowVirtualFilingUserRow(int FilingUserId);
-public sealed record WorkflowVirtualUserRelationRow(int WorkflowUserId);
-public sealed record WorkflowVirtualUserGroupRow(int WorkflowGroupId);
-public sealed record WorkflowVirtualGroupActivityRow(int ActivityId);
+public sealed class WorkflowVirtualManagementUserRow
+{
+    public WorkflowVirtualManagementUserRow() { }
+    public WorkflowVirtualManagementUserRow(object? managementUserId) => ManagementUserId = managementUserId;
+    public object? ManagementUserId { get; set; }
+}
+
+public sealed class WorkflowVirtualFilingUserRow
+{
+    public WorkflowVirtualFilingUserRow() { }
+    public WorkflowVirtualFilingUserRow(object? filingUserId) => FilingUserId = filingUserId;
+    public object? FilingUserId { get; set; }
+}
+
+public sealed class WorkflowVirtualUserRelationRow
+{
+    public WorkflowVirtualUserRelationRow() { }
+    public WorkflowVirtualUserRelationRow(object? workflowUserId) => WorkflowUserId = workflowUserId;
+    public object? WorkflowUserId { get; set; }
+}
+
+public sealed class WorkflowVirtualUserGroupRow
+{
+    public WorkflowVirtualUserGroupRow() { }
+    public WorkflowVirtualUserGroupRow(object? workflowGroupId) => WorkflowGroupId = workflowGroupId;
+    public object? WorkflowGroupId { get; set; }
+}
+
+public sealed class WorkflowVirtualGroupActivityRow
+{
+    public WorkflowVirtualGroupActivityRow() { }
+    public WorkflowVirtualGroupActivityRow(object? activityId) => ActivityId = activityId;
+    public object? ActivityId { get; set; }
+}
 
 public interface IWorkflowVirtualDestinationRepository
 {
@@ -116,7 +146,7 @@ public sealed class WorkflowVirtualDestinationRepository(
                 "Consecutivo_Rad",
                 radicado.Value.Radicado), cancellationToken).ConfigureAwait(false);
             if (!responsible.IsReady) return responsible.ToDestination();
-            managementUserId = responsible.Value!.ManagementUserId;
+            managementUserId = ToInt32(responsible.Value!.ManagementUserId);
         }
         else
         {
@@ -133,9 +163,9 @@ public sealed class WorkflowVirtualDestinationRepository(
                 "usuario_radicador",
                 "Relacion_Gestion AS ManagementUserId",
                 "id_usuario",
-                filing.Value!.FilingUserId), cancellationToken).ConfigureAwait(false);
+                ToInt32(filing.Value!.FilingUserId)), cancellationToken).ConfigureAwait(false);
             if (!relation.IsReady) return relation.ToDestination();
-            managementUserId = relation.Value!.ManagementUserId;
+            managementUserId = ToInt32(relation.Value!.ManagementUserId);
         }
 
         if (managementUserId <= 0) return Missing();
@@ -146,18 +176,20 @@ public sealed class WorkflowVirtualDestinationRepository(
             "id_Remit_Dest_Int",
             managementUserId), cancellationToken).ConfigureAwait(false);
         if (!workflowUser.IsReady) return workflowUser.ToDestination();
-        if (workflowUser.Value!.WorkflowUserId <= 0) return Missing();
+        var workflowUserId = ToInt32(workflowUser.Value!.WorkflowUserId);
+        if (workflowUserId <= 0) return Missing();
 
         var userGroup = await OneAsync<WorkflowVirtualUserGroupRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias,
             TableName = dialect.WorkflowCrudTable("usuario_workflow"),
             RawSelect = "Grupos_Workflow_Id_Grupo AS WorkflowGroupId",
-            Filters = new() { ["idU_suario"] = workflowUser.Value.WorkflowUserId },
+            Filters = new() { ["idU_suario"] = workflowUserId },
             Limit = 2
         }, cancellationToken).ConfigureAwait(false);
         if (!userGroup.IsReady) return userGroup.ToDestination();
-        if (userGroup.Value!.WorkflowGroupId <= 0) return Missing();
+        var workflowGroupId = ToInt32(userGroup.Value!.WorkflowGroupId);
+        if (workflowGroupId <= 0) return Missing();
 
         var group = await OneAsync<WorkflowVirtualGroupActivityRow>(new QueryOptions
         {
@@ -166,16 +198,17 @@ public sealed class WorkflowVirtualDestinationRepository(
             RawSelect = "ID_ACTIVIDAD AS ActivityId",
             Filters = new()
             {
-                ["ID_GRUPO"] = userGroup.Value.WorkflowGroupId,
+                ["ID_GRUPO"] = workflowGroupId,
                 ["Rutas_Workflow_id_Ruta"] = routeId
             },
             Limit = 2
         }, cancellationToken).ConfigureAwait(false);
         if (!group.IsReady) return group.ToDestination();
-        if (group.Value!.ActivityId <= 0) return Missing();
+        var activityId = ToInt32(group.Value!.ActivityId);
+        if (activityId <= 0) return Missing();
 
-        return new(WorkflowVirtualDestinationStatus.Ready, workflowUser.Value.WorkflowUserId,
-            userGroup.Value.WorkflowGroupId, group.Value.ActivityId);
+        return new(WorkflowVirtualDestinationStatus.Ready, workflowUserId,
+            workflowGroupId, activityId);
     }
 
     private QueryOptions RadicacionOptions(
@@ -194,7 +227,10 @@ public sealed class WorkflowVirtualDestinationRepository(
         cancellationToken.ThrowIfCancellationRequested();
         var result = await crud.GetAllAsync<T>(options).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!result.Success) throw new InvalidOperationException("A virtual destination query failed.");
+        if (!result.Success)
+        {
+            throw new InvalidOperationException($"A virtual destination query failed. table={options.TableName}; message={result.Message}");
+        }
         var rows = result.Data?.Take(2).ToArray() ?? [];
         return rows.Length switch
         {
@@ -202,6 +238,20 @@ public sealed class WorkflowVirtualDestinationRepository(
             1 => new(WorkflowVirtualDestinationStatus.Ready, rows[0]),
             _ => new(WorkflowVirtualDestinationStatus.Ambiguous, null)
         };
+    }
+
+    private static int ToInt32(object? value)
+    {
+        if (value is null || value is DBNull) return 0;
+        try
+        {
+            var number = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+            return number > 0 && number <= int.MaxValue ? (int)number : 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
     }
 
     private static bool Valid(string? value) =>
