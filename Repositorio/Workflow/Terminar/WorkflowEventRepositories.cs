@@ -177,7 +177,7 @@ public sealed class DapperWorkflowOutboxRepository : IWorkflowOutboxRepository
                 : MySqlInsertSql;
             var affected = await scope.Connection.ExecuteAsync(new CommandDefinition(
                 string.Format(System.Globalization.CultureInfo.InvariantCulture, sql, TableName),
-                ToInsertParameters(intent),
+                CreateInsertParameters(intent),
                 scope.Transaction,
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
 
@@ -290,7 +290,7 @@ public sealed class DapperWorkflowOutboxRepository : IWorkflowOutboxRepository
 
     private string TableName => _dialect.WorkflowCrudTable("workflow_event_outbox");
 
-    private static object ToInsertParameters(WorkflowOutboxIntent intent) => new
+    internal static object CreateInsertParameters(WorkflowOutboxIntent intent) => new
     {
         intent.OutboxId,
         intent.EventName,
@@ -302,7 +302,9 @@ public sealed class DapperWorkflowOutboxRepository : IWorkflowOutboxRepository
         intent.CorrelationId,
         TransitionId = intent.Context.TransitionId,
         TaskId = intent.Context.TaskId,
-        SuccessorTaskId = intent.Context.SuccessorTaskId,
+        // Historical physical name retained for compatibility. It stores the
+        // state created by either a Normal or Final transition.
+        SuccessorTaskId = intent.Context.CreatedStateId,
         ConnectorId = intent.Context.ConnectorId,
         WorkflowUserId = intent.Context.WorkflowUserId,
         State = (int)WorkflowOutboxState.Pending,

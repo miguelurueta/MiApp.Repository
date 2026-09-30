@@ -1,6 +1,18 @@
+using MiApp.Models.Models.Workflow.Terminar;
+
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
 
-public sealed record TrustedWorkflowTerminationAudit(long WorkflowUserId, long WorkflowTaskId, long ClosedStateId, long SuccessorTaskId, bool RadicacionUpdated);
+public sealed record TrustedWorkflowTerminationAudit(
+    long WorkflowUserId,
+    long WorkflowTaskId,
+    long ClosedStateId,
+    long? SuccessorTaskId,
+    bool RadicacionUpdated,
+    long? CreatedStateId = null,
+    WorkflowTransitionOperation Operation = WorkflowTransitionOperation.Normal)
+{
+    public long? EffectiveCreatedStateId => CreatedStateId ?? SuccessorTaskId;
+}
 
 public interface IWorkflowTerminationAuditStore
 {
@@ -18,7 +30,11 @@ public sealed class WorkflowTerminationAuditRepository(IWorkflowTerminationAudit
     {
         ArgumentNullException.ThrowIfNull(audit);
         ArgumentNullException.ThrowIfNull(scope);
-        if (audit.WorkflowUserId <= 0 || audit.WorkflowTaskId <= 0 || audit.ClosedStateId <= 0 || audit.SuccessorTaskId <= 0)
+        if (audit.WorkflowUserId <= 0
+            || audit.WorkflowTaskId <= 0
+            || audit.ClosedStateId <= 0
+            || audit.EffectiveCreatedStateId is not > 0
+            || (audit.Operation == WorkflowTransitionOperation.Final && audit.SuccessorTaskId.HasValue))
             throw new ArgumentOutOfRangeException(nameof(audit));
         var auditLogId = await store.InsertAsync(audit, scope, cancellationToken).ConfigureAwait(false);
         if (auditLogId <= 0)

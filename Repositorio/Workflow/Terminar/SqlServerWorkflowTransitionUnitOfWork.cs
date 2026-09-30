@@ -67,6 +67,11 @@ public sealed class SqlServerWorkflowTransitionUnitOfWork : IWorkflowTransitionU
             await session.CommitAsync(cancellationToken).ConfigureAwait(false);
             return result;
         }
+        catch (SqlException exception) when (exception.Number is 1205 or 1222)
+        {
+            try { await session.RollbackAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
+            throw new WorkflowTransitionConcurrencyException(exception);
+        }
         catch
         {
             try { await session.RollbackAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
