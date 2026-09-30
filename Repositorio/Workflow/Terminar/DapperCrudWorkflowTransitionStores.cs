@@ -8,7 +8,18 @@ public sealed class DapperCrudWorkflowSuccessorTaskStore(
     IDapperCrudTransactionalEngine crud,
     IWorkflowDatabaseDialect dialect) : IWorkflowSuccessorTaskStore
 {
-    public async Task<long> InsertActiveStateAsync(long workflowTaskId, TrustedWorkflowSuccessorInstruction instruction, WorkflowTransitionScope scope, CancellationToken cancellationToken)
+    public Task<long> InsertActiveStateAsync(
+        long workflowTaskId,
+        TrustedWorkflowSuccessorInstruction instruction,
+        WorkflowTransitionScope scope,
+        CancellationToken cancellationToken) =>
+        InsertActiveStateAsync(workflowTaskId, instruction.ToStateInstruction(), scope, cancellationToken);
+
+    public async Task<long> InsertActiveStateAsync(
+        long workflowTaskId,
+        TrustedWorkflowStateInstruction instruction,
+        WorkflowTransitionScope scope,
+        CancellationToken cancellationToken)
     {
         var result = await crud.InsertLongBeginTransV2Async(InsertOptions(
             dialect.WorkflowCrudTable("estados_tarea_workflow"), "id_Estado",
@@ -28,7 +39,7 @@ public sealed class DapperCrudWorkflowSuccessorTaskStore(
                 ["ESTADO_ACTIVIDA_MODULO_RAD"] = instruction.RadicacionActivityState
             }), scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
         if (!result.Success || result.TotalRecords != 1 || result.Data.SingleOrDefault() <= 0)
-            throw new InvalidOperationException($"The workflow successor state insert failed. {result.Message}");
+            throw new InvalidOperationException($"The workflow state insert failed. {result.Message}");
         return result.Data.Single();
     }
 
@@ -76,7 +87,8 @@ public sealed class DapperCrudWorkflowTerminationAuditStore(
 {
     public async Task<long> InsertAsync(TrustedWorkflowTerminationAudit audit, WorkflowTransitionScope scope, CancellationToken cancellationToken)
     {
-        var details = $"terminacion=normal;estado_cerrado={audit.ClosedStateId};estado_sucesor={audit.SuccessorTaskId};radicacion_actualizada={(audit.RadicacionUpdated ? 1 : 0)}";
+        var operation = audit.Operation == WorkflowTransitionOperation.Final ? "final" : "normal";
+        var details = $"terminacion={operation};estado_cerrado={audit.ClosedStateId};estado_creado={audit.EffectiveCreatedStateId};radicacion_actualizada={(audit.RadicacionUpdated ? 1 : 0)}";
         var result = await crud.InsertLongBeginTransV2Async(
             DapperCrudWorkflowSuccessorTaskStore.InsertOptions(dialect.WorkflowCrudTable("wf_log_workflow"), "id_log_workflow", new Dictionary<string, object>
             {
@@ -86,7 +98,9 @@ public sealed class DapperCrudWorkflowTerminationAuditStore(
                 ["ID_TAREA_WORKFLOW"] = audit.WorkflowTaskId,
                 ["datos_operacion"] = details,
                 ["opcion"] = 4,
-                ["descripcion_opcion"] = "TERMINACION NORMAL",
+                ["descripcion_opcion"] = audit.Operation == WorkflowTransitionOperation.Final
+                    ? "TERMINACION FINAL"
+                    : "TERMINACION NORMAL",
                 ["ip_transacion"] = string.Empty,
                 ["id_operacion"] = audit.ClosedStateId
             }), scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
@@ -214,7 +228,9 @@ public sealed class DapperCrudWorkflowIdempotencyStore(
             {
                 ["estado"] = CompletedState,
                 ["id_estado_cerrado"] = closedStateId,
-                ["id_tarea_sucesora"] = canonicalResult.SuccessorTaskId.HasValue ? canonicalResult.SuccessorTaskId.Value : DBNull.Value,
+                // Historical physical name retained for compatibility. It stores
+                // the identifier of the state created by the transition.
+                ["id_tarea_sucesora"] = canonicalResult.CreatedStateId.HasValue ? canonicalResult.CreatedStateId.Value : DBNull.Value,
                 ["id_log_workflow"] = canonicalResult.AuditLogId,
                 ["radicacion_actualizada"] = canonicalResult.RadicacionUpdated,
                 ["codigo_resultado"] = "WORKFLOW_TERMINATION_COMPLETED",

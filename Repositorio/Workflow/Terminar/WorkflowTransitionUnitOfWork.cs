@@ -31,6 +31,18 @@ public interface IWorkflowTransitionUnitOfWork
 }
 
 /// <summary>
+/// Provider-neutral signal raised after the database aborts a transition due
+/// to lock contention. The service maps it to a sanitized concurrency result.
+/// </summary>
+public sealed class WorkflowTransitionConcurrencyException : InvalidOperationException
+{
+    public WorkflowTransitionConcurrencyException(Exception innerException)
+        : base("The workflow transition encountered a concurrency conflict.", innerException)
+    {
+    }
+}
+
+/// <summary>
 /// Internal transactional resource contract. It keeps the unit of work testable
 /// without substituting the production MySqlConnection/MySqlTransaction pair.
 /// </summary>
@@ -161,6 +173,11 @@ public sealed class MySqlWorkflowTransitionUnitOfWork : IWorkflowTransitionUnitO
             cancellationToken.ThrowIfCancellationRequested();
             await session.CommitAsync(cancellationToken).ConfigureAwait(false);
             return result;
+        }
+        catch (MySqlException exception) when (exception.Number is 1205 or 1213)
+        {
+            await RollbackAfterFailureAsync(session).ConfigureAwait(false);
+            throw new WorkflowTransitionConcurrencyException(exception);
         }
         catch
         {
