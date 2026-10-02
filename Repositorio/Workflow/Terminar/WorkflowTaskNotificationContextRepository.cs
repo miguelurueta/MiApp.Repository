@@ -37,6 +37,12 @@ public sealed class WorkflowTaskNotificationDataRow
     public string? Beneficiary { get; set; }
 }
 
+public sealed class WorkflowTaskNotificationGroupRow
+{
+    public int GroupId { get; set; }
+    public string GroupName { get; set; } = string.Empty;
+}
+
 /// <summary>
 /// Reads the committed task destination and its functional data exclusively
 /// from trusted Workflow persistence. Dynamic identifiers are accepted only
@@ -131,14 +137,15 @@ public sealed class WorkflowTaskNotificationContextRepository(
             ? state.Value.WorkflowUserId
             : null;
         int? workflowGroupId = null;
+        string? destinationName = null;
         var destinationType = WorkflowTaskNotificationDestinationType.Individual;
         if (workflowUserId is null)
         {
-            var group = await ReadExactAsync<WorkflowSuccessorGroupRow>(new QueryOptions
+            var group = await ReadExactAsync<WorkflowTaskNotificationGroupRow>(new QueryOptions
             {
                 DefaultAlias = workflowAlias,
                 TableName = dialect.WorkflowCrudTable("grupos_workflow"),
-                RawSelect = "Id_Grupo AS GroupId, Rutas_Workflow_id_Ruta AS RouteId, id_Actividad AS ActivityId",
+                RawSelect = "Id_Grupo AS GroupId, Nombre_Grupo AS GroupName",
                 Filters = new()
                 {
                     ["Rutas_Workflow_id_Ruta"] = state.Value.RouteId,
@@ -149,8 +156,11 @@ public sealed class WorkflowTaskNotificationContextRepository(
             }, cancellationToken).ConfigureAwait(false);
             if (group.Status != WorkflowTaskNotificationProjectionStatus.Ready)
                 return new(group.Status, null);
+            if (string.IsNullOrWhiteSpace(group.Value!.GroupName))
+                return Invalid();
 
-            workflowGroupId = group.Value!.GroupId;
+            workflowGroupId = group.Value.GroupId;
+            destinationName = group.Value.GroupName.Trim();
             destinationType = WorkflowTaskNotificationDestinationType.Group;
         }
 
@@ -165,7 +175,10 @@ public sealed class WorkflowTaskNotificationContextRepository(
             destinationType,
             workflowUserId,
             workflowGroupId,
-            reference.EmailEnabled);
+            reference.EmailEnabled)
+        {
+            DestinationName = destinationName
+        };
         return projection.HasConsistentDestination
             ? new(WorkflowTaskNotificationProjectionStatus.Ready, projection)
             : Invalid();
