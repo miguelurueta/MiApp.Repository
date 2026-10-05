@@ -50,21 +50,25 @@ public sealed class SolicitaEditorImageContentRepository : ISolicitaEditorImageC
             {
                 TableName = "ra_editor_document_images",
                 DefaultAlias = defaultDbAlias,
-                MapColumnAttributes = true,
-                Columns =
-                [
-                    "ImageUid",
-                    "ContentType",
-                    "FileSize",
-                    "StorageTypeCode",
-                    "ImageBytes",
-                    "DeletedAt"
-                ],
+                RawSelect = "image_uid AS ImageUid, " +
+                            "content_type AS ContentType, " +
+                            "file_size AS FileSize, " +
+                            "storage_type_code AS StorageTypeCode, " +
+                            "image_bytes AS ImageBytes, " +
+                            "deleted_at AS DeletedAt",
                 Filters = new Dictionary<string, object>
                 {
-                    ["ImageUid"] = imageUid
+                    ["image_uid"] = imageUid
                 },
-                NullFilters = ["DeletedAt"],
+                AdvancedFilters =
+                [
+                    new AdvancedFilterCondition
+                    {
+                        Column = "deleted_at",
+                        Operators = "IS NULL",
+                        Value = DBNull.Value
+                    }
+                ],
                 Limit = 2
             };
 
