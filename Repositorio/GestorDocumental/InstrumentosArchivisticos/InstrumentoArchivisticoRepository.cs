@@ -98,6 +98,48 @@ public sealed class InstrumentoArchivisticoRepository : IInstrumentoArchivistico
         if (!result.Success) throw new InvalidOperationException("INSTRUMENTO_SERIES_REPOSITORY_FAILED");
         return result.Data.ToList();
     }
+
+    public async Task<InstrumentoArchivisticoSerieRow?> GetSeriesAsync(
+        int idInstrumento, int idSerie, IReadOnlyCollection<int>? authorizedAreaIds, string defaultAlias)
+    {
+        if (authorizedAreaIds is { Count: 0 }) return null;
+        var options = new QueryOptions
+        {
+            TableName = "series_documentales", DefaultAlias = defaultAlias, Limit = 1,
+            Filters = new Dictionary<string, object>
+            {
+                ["Id_Series"] = idSerie,
+                ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento
+            },
+            Columns = ["Id_Series AS IdSerie", "Consecutivo_serie AS ConsecutivoSerie", "NOMBRE_SERIE AS NombreSerie", "Ra_registro_instrumento_archivistico_id_instrumento AS IdInstrumento", "Areas_Depart_Radicacion_Codigo_Area AS IdArea", "Estado_Publico_Serie AS EstadoPublicoSerie"]
+        };
+        if (authorizedAreaIds is not null)
+        {
+            options.RawConditions = ["AND Areas_Depart_Radicacion_Codigo_Area IN @AuthorizedAreaIds"];
+            options.RawParameters = new Dictionary<string, object> { ["AuthorizedAreaIds"] = authorizedAreaIds.ToArray() };
+        }
+        var result = await _engine.GetAllAsync<InstrumentoArchivisticoSerieRow>(options);
+        if (!result.Success) throw new InvalidOperationException("INSTRUMENTO_SERIES_REPOSITORY_FAILED");
+        return result.Data.FirstOrDefault();
+    }
+
+    public async Task<IReadOnlyList<InstrumentoArchivisticoSubSerieRow>> ListSubSeriesAsync(
+        int idInstrumento, int idSerie, string defaultAlias)
+    {
+        var result = await _engine.GetAllAsync<InstrumentoArchivisticoSubSerieRow>(new QueryOptions
+        {
+            TableName = "subseries_documentales", DefaultAlias = defaultAlias,
+            Filters = new Dictionary<string, object>
+            {
+                ["Series_Documentales_Id_Series"] = idSerie,
+                ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento
+            },
+            Columns = ["Id_SubSeries AS IdSubSerie", "Consecutivo_Subserie AS ConsecutivoSubSerie", "Codigo_Arbitrario AS CodigoArbitrario", "Nombre_Subserie AS NombreSubSerie", "Series_Documentales_Id_Series AS IdSerie", "Ra_registro_instrumento_archivistico_id_instrumento AS IdInstrumento", "Estado_SubSerie AS EstadoSubSerie", "Estado_Publico_Sub_Serie AS EstadoPublicoSubSerie"],
+            OrderByFields = [new OrderByField { Column = "Consecutivo_Subserie", Direction = "ASC" }, new OrderByField { Column = "Id_SubSeries", Direction = "ASC" }]
+        });
+        if (!result.Success) throw new InvalidOperationException("INSTRUMENTO_SUBSERIES_REPOSITORY_FAILED");
+        return result.Data.ToList();
+    }
 }
 
 internal sealed class ActiveOrganigramaRow { public int IdOrganigrama { get; init; } }

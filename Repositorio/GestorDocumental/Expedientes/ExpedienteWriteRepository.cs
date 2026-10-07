@@ -33,7 +33,7 @@ public sealed record ExpedienteEditRecord(
     int? IdTipoUnidadDocumental, int? IdInstrumento, int? IdCiclo,
     int? IdFondo, int? IdOrganigrama, int? IdArea, int? IdSerie,
     int? IdSubSerie, DateTime? FechaExtremaInicial, DateTime? FechaExtremaFinal,
-    int? NumeroFolios, string? NombreResponsable, string? IdentificacionResponsable,
+    int? NumeroFolios, string? NombreResponsable, string? IdentificacionResponsable, int? IdResponsable,
     int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
     DateTime? FechaRetencionCentral, DateTime? FechaRegistro);
 
@@ -125,6 +125,25 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
         });
         if (!result.Success) throw new InvalidOperationException("EXPEDIENTE_EDIT_READ_FAILED");
         var row = result.Data.FirstOrDefault();
+        int? idResponsable = null;
+        if (!string.IsNullOrWhiteSpace(row?.IdentificacionResponsable))
+        {
+            var responsables = await _engine.GetAllAsync<ResponsibleIdRow>(new QueryOptions
+            {
+                TableName = "remit_dest_interno",
+                DefaultAlias = alias,
+                Filters = new()
+                {
+                    ["IDENTIFICACION"] = row.IdentificacionResponsable.Trim(),
+                    ["Estado_Usuario"] = 1
+                },
+                Columns = ["id_Remit_Dest_Int AS IdResponsable"],
+                Limit = 2
+            });
+            if (!responsables.Success) throw new InvalidOperationException("EXPEDIENTE_RESPONSIBLE_READ_FAILED");
+            var ids = responsables.Data.Select(x => x.IdResponsable).Where(x => x > 0).Distinct().ToList();
+            if (ids.Count == 1) idResponsable = ids[0];
+        }
         return row is null ? null : new ExpedienteEditRecord(
             row.IdExpediente, row.CodigoUnico ?? string.Empty, row.NombreExpediente,
             row.AliasExpediente, row.EstadoExpediente, row.EstadoPublico,
@@ -132,7 +151,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             row.IdTipoUnidadDocumental, row.IdInstrumento, row.IdCiclo, row.IdFondo,
             row.IdOrganigrama, row.IdArea, row.IdSerie, row.IdSubSerie,
             row.FechaExtremaInicial, row.FechaExtremaFinal, row.NumeroFolios,
-            row.NombreResponsable, row.IdentificacionResponsable, row.IdUnidadConservacion,
+            row.NombreResponsable, row.IdentificacionResponsable, idResponsable, row.IdUnidadConservacion,
             row.FechaRetencionGestion, row.FechaRetencionCentral, row.FechaRegistro);
     }
 
@@ -403,6 +422,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
 
     private sealed class NameLookup { public string? Name { get; init; } }
     private sealed class ExpedienteTypeLookup { public string? Name { get; init; } public int RequiresUnit { get; init; } }
+    private sealed class ResponsibleIdRow { public int IdResponsable { get; init; } }
     private sealed class InstrumentLookup { public int Id { get; init; } public int Type { get; init; } }
     private sealed class PersonLookup { public string? Name { get; init; } public string? Identification { get; init; } }
     private sealed class RouteLookup { public int Disk { get; init; } public string? Path { get; init; } }
