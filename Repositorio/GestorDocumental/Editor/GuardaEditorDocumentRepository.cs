@@ -65,14 +65,14 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
                     const string sqlUpdate = @"
 UPDATE ra_editor_documents
 SET
-  TemplateId = @TemplateId,
-  TemplateVersion = @TemplateVersion,
-  DocumentTitle = @DocumentTitle,
-  DocumentHtml = @DocumentHtml,
-  StatusCode = @StatusCode,
-  UpdatedBy = @UpdatedBy,
-  UpdatedAt = @UpdatedAt
-WHERE DocumentId = @DocumentId;";
+  template_id = @TemplateId,
+  template_version = @TemplateVersion,
+  document_title = @DocumentTitle,
+  document_html = @DocumentHtml,
+  status_code = @StatusCode,
+  updated_by = @UpdatedBy,
+  updated_at = @UpdatedAt
+WHERE document_id = @DocumentId;";
 
                     var rows = await localConn!.ExecuteAsync(sqlUpdate, entity, localTrans);
                     if (rows <= 0)
@@ -90,16 +90,16 @@ WHERE DocumentId = @DocumentId;";
                     const string sqlInsert = @"
 INSERT INTO ra_editor_documents
 (
-  TemplateId,
-  TemplateVersion,
-  DocumentTitle,
-  FormatCode,
-  DocumentHtml,
-  StatusCode,
-  CreatedBy,
-  UpdatedBy,
-  CreatedAt,
-  UpdatedAt
+  template_id,
+  template_version,
+  document_title,
+  format_code,
+  document_html,
+  status_code,
+  created_by,
+  updated_by,
+  created_at,
+  updated_at
 )
 VALUES
 (
@@ -148,19 +148,19 @@ SELECT LAST_INSERT_ID();";
         {
             const string sql = @"
 SELECT
-  DocumentId,
-  TemplateId,
-  TemplateVersion,
-  DocumentTitle,
-  FormatCode,
-  DocumentHtml,
-  StatusCode,
-  CreatedBy,
-  UpdatedBy,
-  CreatedAt,
-  UpdatedAt
+  document_id AS DocumentId,
+  template_id AS TemplateId,
+  template_version AS TemplateVersion,
+  document_title AS DocumentTitle,
+  format_code AS FormatCode,
+  document_html AS DocumentHtml,
+  status_code AS StatusCode,
+  created_by AS CreatedBy,
+  updated_by AS UpdatedBy,
+  created_at AS CreatedAt,
+  updated_at AS UpdatedAt
 FROM ra_editor_documents
-WHERE DocumentId = @documentId
+WHERE document_id = @documentId
 LIMIT 1;";
 
             var doc = await conn.QueryFirstOrDefaultAsync<RaEditorDocument>(sql, new { documentId }, trans);

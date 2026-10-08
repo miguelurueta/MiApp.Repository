@@ -76,7 +76,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
             if (imageUids.Count == 0) return new AppResponses<List<long>> { success = true, data = new List<long>() };
             var cleaned = imageUids.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (cleaned.Count == 0) return new AppResponses<List<long>> { success = true, data = new List<long>() };
-            const string sql = "SELECT ImageUid, ImageId FROM ra_editor_document_images WHERE DeletedAt IS NULL AND ImageUid IN @uids";
+            const string sql = "SELECT image_uid AS ImageUid, image_id AS ImageId FROM ra_editor_document_images WHERE deleted_at IS NULL AND image_uid IN @uids";
             var rows = (await conn.QueryAsync<(string ImageUid, long ImageId)>(sql, new { uids = cleaned }, trans)).ToList();
             var byUid = rows.GroupBy(r => r.ImageUid, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().ImageId, StringComparer.OrdinalIgnoreCase);
             var missing = cleaned.Where(u => !byUid.ContainsKey(u)).ToList();
@@ -86,17 +86,17 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
 
         private static Task DeleteObsoleteLinksAsync(IDbConnection conn, IDbTransaction trans, long documentId, IReadOnlyCollection<long> desiredIds)
         {
-            string sql = desiredIds.Count == 0 ? "DELETE FROM ra_editor_document_image_links WHERE DocumentId = @documentId" : "DELETE FROM ra_editor_document_image_links WHERE DocumentId = @documentId AND ImageId NOT IN @desired";
+            string sql = desiredIds.Count == 0 ? "DELETE FROM ra_editor_document_image_links WHERE document_id = @documentId" : "DELETE FROM ra_editor_document_image_links WHERE document_id = @documentId AND image_id NOT IN @desired";
             return conn.ExecuteAsync(sql, new { documentId, desired = desiredIds.ToArray() }, trans);
         }
 
         private static async Task InsertMissingLinksAsync(IDbConnection conn, IDbTransaction trans, long documentId, IReadOnlyCollection<long> desiredIds)
         {
             if (desiredIds.Count == 0) return;
-            const string sqlExisting = "SELECT ImageId FROM ra_editor_document_image_links WHERE DocumentId = @documentId AND ImageId IN @desired";
+            const string sqlExisting = "SELECT image_id FROM ra_editor_document_image_links WHERE document_id = @documentId AND image_id IN @desired";
             var existing = (await conn.QueryAsync<long>(sqlExisting, new { documentId, desired = desiredIds.ToArray() }, trans)).ToHashSet();
             var missing = desiredIds.Where(id => !existing.Contains(id)).ToList();
-            const string sqlInsert = "INSERT INTO ra_editor_document_image_links (DocumentId, ImageId, CreatedAt) VALUES (@documentId, @imageId, @createdAt)";
+            const string sqlInsert = "INSERT INTO ra_editor_document_image_links (document_id, image_id, created_at) VALUES (@documentId, @imageId, @createdAt)";
             var now = DateTime.UtcNow;
             foreach (var imageId in missing) await conn.ExecuteAsync(sqlInsert, new { documentId, imageId, createdAt = now }, trans);
         }
