@@ -71,7 +71,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
                 }
 
                 var docExists = await localConn!.ExecuteScalarAsync<long>(
-                    "SELECT 1 FROM ra_editor_documents WHERE DocumentId = @documentId LIMIT 1;",
+                    "SELECT 1 FROM ra_editor_documents WHERE document_id = @documentId LIMIT 1;",
                     new { documentId },
                     localTrans);
 
