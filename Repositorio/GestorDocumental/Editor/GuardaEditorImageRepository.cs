@@ -42,6 +42,7 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
                 var insertOptions = new QueryOptions
                 {
                     TableName = "ra_editor_document_images",
+                    MapColumnAttributes = true,
                     DefaultAlias = defaultDbAlias.Trim(),
                     EnableAudit = true
                 };
@@ -85,9 +86,10 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.Editor
             var options = new QueryOptions
             {
                 TableName = "ra_editor_document_images",
+                MapColumnAttributes = true,
                 Filters = new Dictionary<string, object>
                 {
-                    ["ImageId"] = imageId
+                    ["image_id"] = imageId
                 },
                 Limit = 1,
                 DefaultAlias = defaultDbAlias

@@ -530,7 +530,13 @@ namespace MiApp.Repository.DataAccess
                     ? tipo.GetProperties().Where(p => p.Name != keyProp.Name)
                     : tipo.GetProperties();
 
-                var columns = string.Join(",", props.Select(p => Sanitize(p.Name)));
+                string ResolveColumnName(PropertyInfo property) =>
+                    _Option.MapColumnAttributes
+                        ? property.GetCustomAttribute<System.ComponentModel.DataAnnotations.Schema.ColumnAttribute>()?.Name
+                            ?? property.Name
+                        : property.Name;
+
+                var columns = string.Join(",", props.Select(p => Sanitize(ResolveColumnName(p))));
                 var values = string.Join(",", props.Select(p => "@" + p.Name));
 
                 // Verificación de duplicados
@@ -575,7 +581,7 @@ namespace MiApp.Repository.DataAccess
                             sql += "; SELECT LAST_INSERT_ID();";
                             break;
                         case "postgresql":
-                            sql += $" RETURNING {Sanitize(keyProp.Name)};";
+                            sql += $" RETURNING {Sanitize(ResolveColumnName(keyProp))};";
                             break;
                         default:
                             throw new NotSupportedException($"Proveedor no soportado: {provider}");
