@@ -135,7 +135,7 @@ public sealed class InstrumentoArchivisticoRepository : IInstrumentoArchivistico
                 ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento
             },
             Columns = ["Id_SubSeries AS IdSubSerie", "Consecutivo_Subserie AS ConsecutivoSubSerie", "Codigo_Arbitrario AS CodigoArbitrario", "Nombre_Subserie AS NombreSubSerie", "Series_Documentales_Id_Series AS IdSerie", "Ra_registro_instrumento_archivistico_id_instrumento AS IdInstrumento", "Estado_SubSerie AS EstadoSubSerie", "Estado_Publico_Sub_Serie AS EstadoPublicoSubSerie"],
-            OrderByFields = [new OrderByField { Column = "Consecutivo_Subserie", Direction = "ASC" }, new OrderByField { Column = "Id_SubSeries", Direction = "ASC" }]
+            OrderByFields = [new OrderByField { Column = "Nombre_Subserie", Direction = "ASC" }, new OrderByField { Column = "Id_SubSeries", Direction = "ASC" }]
         });
         if (!result.Success) throw new InvalidOperationException("INSTRUMENTO_SUBSERIES_REPOSITORY_FAILED");
         return result.Data.ToList();
