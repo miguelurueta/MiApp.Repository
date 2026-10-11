@@ -44,7 +44,9 @@ public sealed record ExpedienteEditCommand(
     int IdOrganigrama, int IdArea, int IdSerie, int? IdSubSerie,
     DateTime FechaExtremaInicial, DateTime? FechaExtremaFinal, int NumeroFolios,
     int? IdResponsable, int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
-    DateTime? FechaRetencionCentral, ExpedienteCreateLookup Lookup);
+    DateTime? FechaRetencionCentral, DateTime ExpectedVersion,
+    string? ResponsibleName, string? ResponsibleIdentification,
+    ExpedienteCreateLookup Lookup);
 
 public sealed record ExpedienteEditResult(int IdExpediente, string CodigoUnico, bool Updated);
 
@@ -99,7 +101,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                 "CODIGO_UNICO AS CodigoUnico",
                 "TEMA_EXPEDIENTE AS NombreExpediente",
                 "ALEAS_EXPEDIENTE AS AliasExpediente",
-                "ESTADO_ARCHIVO_EXPEDIENTE AS EstadoExpediente",
+                "ESTADO_EXPEDIENTE AS EstadoExpediente",
                 "Estado_Publico_Sub_Expediente AS EstadoPublico",
                 "ID_USUARIO_GESTION AS IdUsuarioGestion",
                 "ra_auto_registro_expediente_id_auto_registro AS IdAutoRegistro",
@@ -125,6 +127,23 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
         });
         if (!result.Success) throw new InvalidOperationException("EXPEDIENTE_EDIT_READ_FAILED");
         var row = result.Data.FirstOrDefault();
+        if (row is null) return null;
+
+        int? idOrganigrama = null;
+        if (row.IdArea is > 0)
+        {
+            var organizations = await _engine.GetAllAsync<OrganizationIdRow>(new QueryOptions
+            {
+                TableName = "areas_depart_radicacion",
+                DefaultAlias = alias,
+                Filters = new() { ["Codigo_Area"] = row.IdArea.Value },
+                Columns = ["Registro_Organigrama_Id_Organigrama AS IdOrganigrama"],
+                Limit = 2
+            });
+            if (!organizations.Success) throw new InvalidOperationException("EXPEDIENTE_ORGANIZATION_READ_FAILED");
+            var ids = organizations.Data.Select(x => x.IdOrganigrama).Where(x => x > 0).Distinct().ToList();
+            if (ids.Count == 1) idOrganigrama = ids[0];
+        }
         int? idResponsable = null;
         if (!string.IsNullOrWhiteSpace(row?.IdentificacionResponsable))
         {
@@ -144,12 +163,12 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             var ids = responsables.Data.Select(x => x.IdResponsable).Where(x => x > 0).Distinct().ToList();
             if (ids.Count == 1) idResponsable = ids[0];
         }
-        return row is null ? null : new ExpedienteEditRecord(
+        return new ExpedienteEditRecord(
             row.IdExpediente, row.CodigoUnico ?? string.Empty, row.NombreExpediente,
             row.AliasExpediente, row.EstadoExpediente, row.EstadoPublico,
             row.IdUsuarioGestion, row.IdAutoRegistro, row.IdTipoExpediente,
             row.IdTipoUnidadDocumental, row.IdInstrumento, row.IdCiclo, row.IdFondo,
-            row.IdOrganigrama, row.IdArea, row.IdSerie, row.IdSubSerie,
+            idOrganigrama, row.IdArea, row.IdSerie, row.IdSubSerie,
             row.FechaExtremaInicial, row.FechaExtremaFinal, row.NumeroFolios,
             row.NombreResponsable, row.IdentificacionResponsable, idResponsable, row.IdUnidadConservacion,
             row.FechaRetencionGestion, row.FechaRetencionCentral, row.FechaRegistro);
@@ -335,7 +354,11 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             var update = await _transactional.UpdateExactBeginTransV2Async(new QueryOptions
             {
                 TableName = "expediente_archivo",
-                Filters = new() { ["ID_EXPEDIENTE"] = command.IdExpediente },
+                Filters = new()
+                {
+                    ["ID_EXPEDIENTE"] = command.IdExpediente,
+                    ["fecha_registro"] = command.ExpectedVersion
+                },
                 UpdateValues = new()
                 {
                     ["FECHA_EXTREMA_INICIAL"] = command.FechaExtremaInicial.Date,
@@ -359,17 +382,22 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                     ["NOMBRE_FONDO"] = command.Lookup.Fondo,
                     ["Id_tipos_ciclo_archivo"] = command.IdCiclo,
                     ["NOMBRE_CICLO_ARCHIVO"] = command.Lookup.Ciclo,
-                    ["NOMBRE_RESPONSABLE_EXPEDIENTE"] = command.Lookup.Responsable,
-                    ["IDENFICACION_RESPONSABLE_EXPEDIENTE"] = command.Lookup.IdentificacionResponsable,
+                    ["NOMBRE_RESPONSABLE_EXPEDIENTE"] = command.ResponsibleName,
+                    ["IDENFICACION_RESPONSABLE_EXPEDIENTE"] = command.ResponsibleIdentification,
                     ["ALEAS_EXPEDIENTE"] = command.AliasExpediente,
                     ["fecha_ret_central"] = command.FechaRetencionCentral,
                     ["fecha_ret_gestion"] = command.FechaRetencionGestion,
                     ["id_instrumento"] = command.IdInstrumento,
-                    ["fecha_registro"] = DateTime.UtcNow
+                    ["fecha_registro"] = NextVersion(command.ExpectedVersion)
                 }
             }, connection, transaction, cancellationToken);
-            if (!update.Success || update.Data.FirstOrDefault() != true)
+            if (!update.Success)
                 throw new InvalidOperationException("EXPEDIENTE_UPDATE_FAILED");
+            if (update.Data.FirstOrDefault() != true)
+            {
+                transaction.Rollback();
+                return new ExpedienteEditResult(command.IdExpediente, string.Empty, false);
+            }
 
             var log = InsertOptions("ra_log_expediente", string.Empty, new()
             {
@@ -420,9 +448,17 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
         ReglasValidacionCampo = values
     };
 
+    internal static DateTime NextVersion(DateTime expected)
+    {
+        var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+        var minimum = expected.AddSeconds(1);
+        return now > minimum ? now : minimum;
+    }
+
     private sealed class NameLookup { public string? Name { get; init; } }
     private sealed class ExpedienteTypeLookup { public string? Name { get; init; } public int RequiresUnit { get; init; } }
     private sealed class ResponsibleIdRow { public int IdResponsable { get; init; } }
+    private sealed class OrganizationIdRow { public int IdOrganigrama { get; init; } }
     private sealed class InstrumentLookup { public int Id { get; init; } public int Type { get; init; } }
     private sealed class PersonLookup { public string? Name { get; init; } public string? Identification { get; init; } }
     private sealed class RouteLookup { public int Disk { get; init; } public string? Path { get; init; } }
