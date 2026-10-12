@@ -21,6 +21,10 @@
     <ProjectReference Include="..\MiApp.DTOs\MiApp.DTOs.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Remove="tests\**\*.cs" />
+  </ItemGroup>
+
 <ItemGroup>
     <Folder Include="Repositorio\GestionCorrespondencia\InicioCorrespondencia\" />
     <Folder Include="Repositorio\Workflow\RutaTrabajo\" />
