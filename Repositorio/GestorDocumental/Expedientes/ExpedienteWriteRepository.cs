@@ -38,7 +38,7 @@ public sealed record ExpedienteEditRecord(
     DateTime? FechaRetencionCentral, DateTime? FechaRegistro);
 
 public sealed record ExpedienteEditCommand(
-    int IdExpediente, int UsuarioId, int EmpresaId, string Usuario, string Ip,
+    int IdExpediente, string CodigoUnico, int UsuarioId, int EmpresaId, string Usuario, string Ip,
     string NombreExpediente, string? AliasExpediente, int IdTipoExpediente,
     int IdTipoUnidadDocumental, int IdInstrumento, int IdCiclo, int? IdFondo,
     int IdOrganigrama, int IdArea, int IdSerie, int? IdSubSerie,
@@ -49,6 +49,8 @@ public sealed record ExpedienteEditCommand(
     ExpedienteCreateLookup Lookup);
 
 public sealed record ExpedienteEditResult(int IdExpediente, string CodigoUnico, bool Updated);
+
+public sealed record ExpedienteResponsibleLookup(string Name, string Identification);
 
 public interface IExpedienteWriteRepository
 {
@@ -61,6 +63,9 @@ public interface IExpedienteWriteRepository
         int idSerie, int? idSubSerie, int? idResponsable,
         int? idUnidadConservacion, int empresaId, int usuarioId,
         string alias, CancellationToken cancellationToken);
+
+    Task<ExpedienteResponsibleLookup?> ResolveResponsibleAsync(
+        int idResponsable, string alias, CancellationToken cancellationToken);
 
     Task<ExpedienteWriteResult> CreateAsync(
         ExpedienteWriteCommand command, string alias,
@@ -252,6 +257,36 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             route.Disk, route.Path!, author.Name!, company.Name!);
     }
 
+    public async Task<ExpedienteResponsibleLookup?> ResolveResponsibleAsync(
+        int idResponsable, string alias, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (idResponsable <= 0) return null;
+
+        var result = await _engine.GetAllAsync<PersonLookup>(new QueryOptions
+        {
+            TableName = "remit_dest_interno",
+            DefaultAlias = alias,
+            Filters = new()
+            {
+                ["id_Remit_Dest_Int"] = idResponsable,
+                ["Estado_Usuario"] = 1
+            },
+            Columns = ["Nombre_Remitente AS Name", "IDENTIFICACION AS Identification"],
+            Limit = 2
+        });
+        if (!result.Success)
+            throw new InvalidOperationException("EXPEDIENTE_RESPONSIBLE_READ_FAILED");
+
+        var matches = result.Data
+            .Where(item => !string.IsNullOrWhiteSpace(item.Name)
+                && !string.IsNullOrWhiteSpace(item.Identification))
+            .Select(item => new ExpedienteResponsibleLookup(item.Name!.Trim(), item.Identification!.Trim()))
+            .Distinct()
+            .ToList();
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
     public async Task<ExpedienteWriteResult> CreateAsync(
         ExpedienteWriteCommand command, string alias,
         Func<ExpedienteWriteResult, CancellationToken, Task<string>> initializeXml,
@@ -416,8 +451,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                 throw new InvalidOperationException("EXPEDIENTE_LOG_FAILED");
 
             transaction.Commit();
-            var current = await GetForEditAsync(command.IdExpediente, alias, cancellationToken);
-            return new ExpedienteEditResult(command.IdExpediente, current?.CodigoUnico ?? string.Empty, true);
+            return new ExpedienteEditResult(command.IdExpediente, command.CodigoUnico, true);
         }
         catch
         {
