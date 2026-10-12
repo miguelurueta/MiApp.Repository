@@ -24,5 +24,4 @@ Estas pruebas son propietarias de `MiApp.Repository` y usan Testcontainers; nunc
 dotnet test tests/MiApp.Repository.Tests/MiApp.Repository.Tests.csproj
 ```
 
-Requiere Docker operativo. En la línea base local de 2026-10-11 el proyecto compiló, pero ambas pruebas quedaron bloqueadas antes de iniciar por `Docker is either not running or misconfigured`. Esa limitación no sustituye la ejecución obligatoria en CI autorizado.
-
+Requiere Docker operativo. El 2026-10-12 ambas pruebas se ejecutaron contra MySQL desechable y finalizaron PASS; Docker Desktop se apagó al concluir.
