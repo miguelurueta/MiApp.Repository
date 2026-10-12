@@ -38,7 +38,7 @@ public sealed record ExpedienteEditRecord(
     DateTime? FechaRetencionCentral, DateTime? FechaRegistro);
 
 public sealed record ExpedienteEditCommand(
-    int IdExpediente, string CodigoUnico, int UsuarioId, int EmpresaId, string Usuario, string Ip,
+    int IdExpediente, int UsuarioId, int EmpresaId, string Usuario, string Ip,
     string NombreExpediente, string? AliasExpediente, int IdTipoExpediente,
     int IdTipoUnidadDocumental, int IdInstrumento, int IdCiclo, int? IdFondo,
     int IdOrganigrama, int IdArea, int IdSerie, int? IdSubSerie,
@@ -46,7 +46,7 @@ public sealed record ExpedienteEditCommand(
     int? IdResponsable, int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
     DateTime? FechaRetencionCentral, DateTime ExpectedVersion,
     string? ResponsibleName, string? ResponsibleIdentification,
-    ExpedienteCreateLookup Lookup);
+    ExpedienteCreateLookup Lookup, string CodigoUnico = "");
 
 public sealed record ExpedienteEditResult(int IdExpediente, string CodigoUnico, bool Updated);
 
@@ -382,6 +382,13 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
     public async Task<ExpedienteEditResult> UpdateAsync(ExpedienteEditCommand command, string alias,
         CancellationToken cancellationToken)
     {
+        var codigoUnico = command.CodigoUnico;
+        if (string.IsNullOrWhiteSpace(codigoUnico))
+        {
+            var current = await GetForEditAsync(command.IdExpediente, alias, cancellationToken);
+            codigoUnico = current?.CodigoUnico ?? string.Empty;
+        }
+
         using var connection = await _connections.GetOpenConnectionAsync(alias);
         using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
         try
@@ -451,7 +458,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                 throw new InvalidOperationException("EXPEDIENTE_LOG_FAILED");
 
             transaction.Commit();
-            return new ExpedienteEditResult(command.IdExpediente, command.CodigoUnico, true);
+            return new ExpedienteEditResult(command.IdExpediente, codigoUnico, true);
         }
         catch
         {
