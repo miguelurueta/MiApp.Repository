@@ -2,10 +2,25 @@ using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
 
-public sealed record WorkflowRadicacionPreparationRow(
-    long RadicacionStateId,
-    long WorkflowTaskId,
-    int CurrentState);
+public sealed class WorkflowRadicacionPreparationRow
+{
+    public WorkflowRadicacionPreparationRow()
+    {
+    }
+
+    public WorkflowRadicacionPreparationRow(long radicacionStateId, long workflowTaskId, int currentState)
+    {
+        RadicacionStateId = radicacionStateId;
+        WorkflowTaskId = workflowTaskId;
+        CurrentState = currentState;
+    }
+
+    public long RadicacionStateId { get; set; }
+
+    public long WorkflowTaskId { get; set; }
+
+    public int CurrentState { get; set; }
+}
 
 public enum WorkflowRadicacionPreparationStatus
 {
