@@ -88,7 +88,11 @@ public sealed class DapperCrudWorkflowTerminationAuditStore(
     public async Task<long> InsertAsync(TrustedWorkflowTerminationAudit audit, WorkflowTransitionScope scope, CancellationToken cancellationToken)
     {
         var operation = audit.Operation == WorkflowTransitionOperation.Final ? "final" : "normal";
-        var details = $"terminacion={operation};estado_cerrado={audit.ClosedStateId};estado_creado={audit.EffectiveCreatedStateId};radicacion_actualizada={(audit.RadicacionUpdated ? 1 : 0)}";
+        var source = audit.Source == WorkflowTerminationSource.ManagedDestination
+            ? "managed_destination"
+            : "manual_connector";
+        var connector = audit.ConnectorId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null";
+        var details = $"terminacion={operation};origen={source};conector={connector};estado_cerrado={audit.ClosedStateId};estado_creado={audit.EffectiveCreatedStateId};radicacion_actualizada={(audit.RadicacionUpdated ? 1 : 0)}";
         var result = await crud.InsertLongBeginTransV2Async(
             DapperCrudWorkflowSuccessorTaskStore.InsertOptions(dialect.WorkflowCrudTable("wf_log_workflow"), "id_log_workflow", new Dictionary<string, object>
             {
@@ -98,7 +102,9 @@ public sealed class DapperCrudWorkflowTerminationAuditStore(
                 ["ID_TAREA_WORKFLOW"] = audit.WorkflowTaskId,
                 ["datos_operacion"] = details,
                 ["opcion"] = 4,
-                ["descripcion_opcion"] = audit.Operation == WorkflowTransitionOperation.Final
+                ["descripcion_opcion"] = audit.Source == WorkflowTerminationSource.ManagedDestination
+                    ? "TERMINACION DESTINO GESTIONADO"
+                    : audit.Operation == WorkflowTransitionOperation.Final
                     ? "TERMINACION FINAL"
                     : "TERMINACION NORMAL",
                 ["ip_transacion"] = string.Empty,
