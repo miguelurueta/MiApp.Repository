@@ -28,7 +28,7 @@ public sealed class DapperCrudWorkflowSuccessorTaskStore(
                 ["Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta"] = instruction.RouteId,
                 ["Inicio_Tareas_Workflow_id_Tarea"] = workflowTaskId,
                 ["Id_Actividad"] = instruction.ActivityId,
-                ["FECHA_INICIO"] = DateTime.UtcNow,
+                ["FECHA_INICIO"] = DateTime.Now,
                 ["ESTADO_PRIORIDAD"] = instruction.StatePriority,
                 ["ESTADO_TAREA"] = 0,
                 ["Id_Usuario"] = instruction.WorkflowUserId.HasValue ? instruction.WorkflowUserId.Value : null!,
@@ -97,7 +97,7 @@ public sealed class DapperCrudWorkflowTerminationAuditStore(
             DapperCrudWorkflowSuccessorTaskStore.InsertOptions(dialect.WorkflowCrudTable("wf_log_workflow"), "id_log_workflow", new Dictionary<string, object>
             {
                 ["usuario_workflow_idU_suario"] = audit.WorkflowUserId,
-                ["fecha_hora"] = DateTime.UtcNow,
+                ["fecha_hora"] = DateTime.Now,
                 ["operacion"] = "Termina",
                 ["ID_TAREA_WORKFLOW"] = audit.WorkflowTaskId,
                 ["datos_operacion"] = details,
@@ -138,7 +138,7 @@ public sealed class DapperCrudWorkflowTaskTransitionStore(
         WorkflowTransitionScope scope,
         CancellationToken cancellationToken)
     {
-        var closedAt = DateTime.UtcNow;
+        var closedAt = DateTime.Now;
         var selectedAt = task.SelectedAt ?? closedAt;
         var selectionDurationMinutes = MinutesBetween(selectedAt, closedAt);
         var totalDurationMinutes = MinutesBetween(task.StartedAt, closedAt);
@@ -189,7 +189,7 @@ public sealed class DapperCrudWorkflowIdempotencyStore(
         WorkflowTransitionScope scope,
         CancellationToken cancellationToken)
     {
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
         var result = await crud.InsertLongBeginTransV2Async(
             DapperCrudWorkflowSuccessorTaskStore.InsertOptions(
                 dialect.WorkflowCrudTable("workflow_terminaciones_idempotencia"),
@@ -242,7 +242,7 @@ public sealed class DapperCrudWorkflowIdempotencyStore(
                 ["radicacion_actualizada"] = canonicalResult.RadicacionUpdated,
                 ["codigo_resultado"] = "WORKFLOW_TERMINATION_COMPLETED",
                 ["resultado_canonico"] = JsonSerializer.Serialize(canonicalResult, JsonOptions),
-                ["fecha_actualizacion"] = DateTime.UtcNow
+                ["fecha_actualizacion"] = DateTime.Now
             },
             Filters = new()
             {
