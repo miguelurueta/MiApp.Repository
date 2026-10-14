@@ -1,3 +1,4 @@
+using Dapper;
 using MiApp.Models.Models.Workflow.Terminar;
 using MiApp.Repository.DataAccess;
 using System.Text.Json;
@@ -77,6 +78,33 @@ public sealed class DapperCrudWorkflowRadicacionTransitionStore(
             }
         }, scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
         if (!result.Success) throw new InvalidOperationException("The DA conditional update failed.");
+
+        if (transition.BindLegacyResponse)
+        {
+            if (transition.ResponseId <= 0 || transition.WorkflowRouteId <= 0)
+                throw new InvalidOperationException("Trusted legacy response binding is incomplete.");
+
+            var responseAffected = await scope.Connection.ExecuteAsync(new CommandDefinition(
+                $"""
+                UPDATE {dialect.RadicacionCrudTable(schema, "ra_respuesta_radicado")}
+                SET ID_RUTA_WF = @WorkflowRouteId,
+                    ID_TAREA_WF = @WorkflowTaskId
+                WHERE ID_RESPUESTA_RADICADO = @ResponseId
+                  AND (ID_RUTA_WF IS NULL OR ID_RUTA_WF = 0 OR ID_RUTA_WF = @WorkflowRouteId)
+                  AND (ID_TAREA_WF IS NULL OR ID_TAREA_WF = 0 OR ID_TAREA_WF = @WorkflowTaskId);
+                """,
+                new
+                {
+                    transition.WorkflowRouteId,
+                    transition.WorkflowTaskId,
+                    transition.ResponseId
+                },
+                scope.Transaction,
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
+            if (responseAffected != 1)
+                throw new InvalidOperationException("The legacy response binding must affect exactly one record.");
+        }
+
         return result.TotalRecords ?? 0;
     }
 }
@@ -139,19 +167,25 @@ public sealed class DapperCrudWorkflowTaskTransitionStore(
         CancellationToken cancellationToken)
     {
         var closedAt = DateTime.Now;
-        var selectedAt = task.SelectedAt ?? closedAt;
+        var selectedAt = task.SelectedAt ?? task.StartedAt;
         var selectionDurationMinutes = MinutesBetween(selectedAt, closedAt);
         var totalDurationMinutes = MinutesBetween(task.StartedAt, closedAt);
+        var updateValues = new Dictionary<string, object>
+        {
+            ["FECHA_FIN"] = closedAt,
+            ["Duracion_Seleccion_Fin"] = selectionDurationMinutes,
+            ["TOTAL_DURACION_ACTIVIDAD"] = totalDurationMinutes,
+            ["ESTADO_ACTIVIDA_MODULO_RAD"] = 0
+        };
+        if (!task.SelectedAt.HasValue)
+        {
+            updateValues["FECHA_SELECCION"] = selectedAt;
+            updateValues["Duracion_Inicio_Seleccion"] = 0;
+        }
         var result = await crud.UpdateExactBeginTransV2Async(new QueryOptions
         {
             TableName = dialect.WorkflowCrudTable("estados_tarea_workflow"),
-            UpdateValues = new()
-            {
-                ["FECHA_FIN"] = closedAt,
-                ["Duracion_Seleccion_Fin"] = selectionDurationMinutes,
-                ["TOTAL_DURACION_ACTIVIDAD"] = totalDurationMinutes,
-                ["ESTADO_ACTIVIDA_MODULO_RAD"] = 0
-            },
+            UpdateValues = updateValues,
             Filters = new()
             {
                 ["id_Estado"] = task.StateId,

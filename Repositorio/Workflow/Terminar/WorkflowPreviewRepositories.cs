@@ -19,6 +19,11 @@ public interface IWorkflowTaskPreviewRepository
         string workflowAlias,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<WorkflowPreviewTaskRow>> FindActiveAsync(
+        long taskId,
+        string workflowAlias,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<WorkflowPreviewSourceRow>> ResolveConnectorSourceAsync(
         long taskId,
         string routeName,
@@ -81,6 +86,34 @@ public sealed partial class WorkflowTaskPreviewRepository(
         if (taskId <= 0) throw new ArgumentOutOfRangeException(nameof(taskId));
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
 
+        return FindActiveCoreAsync(taskId, workflowAlias, requireSelection: true, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<WorkflowPreviewTaskRow>> FindActiveAsync(
+        long taskId,
+        string workflowAlias,
+        CancellationToken cancellationToken)
+    {
+        if (taskId <= 0) throw new ArgumentOutOfRangeException(nameof(taskId));
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
+        return FindActiveCoreAsync(taskId, workflowAlias, requireSelection: false, cancellationToken);
+    }
+
+    private Task<IReadOnlyList<WorkflowPreviewTaskRow>> FindActiveCoreAsync(
+        long taskId,
+        string workflowAlias,
+        bool requireSelection,
+        CancellationToken cancellationToken)
+    {
+        var conditions = new List<string>
+        {
+            "AND etw.Inicio_Tareas_Workflow_id_Tarea = @TaskId",
+            "AND etw.FECHA_FIN IS NULL",
+            "AND etw.ESTADO_TAREA = 0"
+        };
+        if (requireSelection)
+            conditions.Insert(1, "AND etw.FECHA_SELECCION IS NOT NULL");
+
         return WorkflowPreviewQuery.ReadAsync<WorkflowPreviewTaskRow>(crud, new QueryOptions
         {
             DefaultAlias = workflowAlias,
@@ -91,13 +124,7 @@ public sealed partial class WorkflowTaskPreviewRepository(
                 $"INNER JOIN {dialect.WorkflowCrudTable("rutas_workflow")} rw ON rw.ID_RUTA = etw.Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta",
                 $"INNER JOIN {dialect.WorkflowCrudTable("listado_actividades_workflow")} law ON law.ID_ACTIVIDAD = etw.Id_Actividad AND law.RUTAS_WORKFLOW_ID_RUTA = etw.Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta"
             ],
-            RawConditions =
-            [
-                "AND etw.Inicio_Tareas_Workflow_id_Tarea = @TaskId",
-                "AND etw.FECHA_SELECCION IS NOT NULL",
-                "AND etw.FECHA_FIN IS NULL",
-                "AND etw.ESTADO_TAREA = 0"
-            ],
+            RawConditions = conditions,
             RawParameters = new() { ["TaskId"] = taskId },
             OrderByFields = [new OrderByField { Column = "id_Estado", Direction = "DESC" }],
             Limit = 2

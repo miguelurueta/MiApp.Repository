@@ -41,6 +41,8 @@ public sealed record WorkflowManagedResponseRow(
     int? ApprovalRequestId,
     int ResponseDocumentTypeId)
 {
+    public int WorkflowRouteId { get; init; }
+
     public WorkflowManagedResponseRow() : this(
         0, string.Empty, 0, 0, null, null, null, null, null, null, null, null,
         null, null, null, null, 0) { }
@@ -146,10 +148,9 @@ public sealed class WorkflowManagedDestinationRepository(
         {
             DefaultAlias = radicacionAlias,
             TableName = dialect.RadicacionAliasLocalCrudTable("ra_respuesta_radicado"),
-            RawSelect = "ID_RESPUESTA_RADICADO AS ResponseId, RADICADO AS Radicado, ID_TAREA_WF AS WorkflowTaskId, ID_REMIT_DEST_INT AS InternalResponsibleId, FECHA_RESPUETA AS ResponseDate, RADICADO_RESPUESTA AS ResponseRadicado, ID_IMAGEN_RESPUESTA AS ResponseDocumentId, GABINETE_RESPUESTA AS ResponseCabinet, MEDIO_ENVIO AS DeliveryMethod, EMPRESA_ENVIO AS ShippingCompany, GUIA_ENVIO AS ShippingGuide, FECHA_ENVIO AS ShippingDate, ESTADO_RESPUESTA AS ResponseState, ESTADO_APROBACION AS ApprovalState, FECHA_REGISTRO_APROBACION AS ApprovalDate, ID_SOLICITUDES_APROBACION_RESP AS ApprovalRequestId, ID_TIPO_DOC_RESPUESTA AS ResponseDocumentTypeId",
+            RawSelect = "ID_RESPUESTA_RADICADO AS ResponseId, RADICADO AS Radicado, ID_TAREA_WF AS WorkflowTaskId, ID_RUTA_WF AS WorkflowRouteId, ID_REMIT_DEST_INT AS InternalResponsibleId, FECHA_RESPUETA AS ResponseDate, RADICADO_RESPUESTA AS ResponseRadicado, ID_IMAGEN_RESPUESTA AS ResponseDocumentId, GABINETE_RESPUESTA AS ResponseCabinet, MEDIO_ENVIO AS DeliveryMethod, EMPRESA_ENVIO AS ShippingCompany, GUIA_ENVIO AS ShippingGuide, FECHA_ENVIO AS ShippingDate, ESTADO_RESPUESTA AS ResponseState, ESTADO_APROBACION AS ApprovalState, FECHA_REGISTRO_APROBACION AS ApprovalDate, ID_SOLICITUDES_APROBACION_RESP AS ApprovalRequestId, ID_TIPO_DOC_RESPUESTA AS ResponseDocumentTypeId",
             Filters = new()
             {
-                ["ID_TAREA_WF"] = workflowTaskId,
                 ["RADICADO"] = radicado
             },
             Limit = 2
