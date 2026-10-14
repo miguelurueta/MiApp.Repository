@@ -149,7 +149,8 @@ public sealed class DapperCrudWorkflowTaskTransitionStore(
             {
                 ["FECHA_FIN"] = closedAt,
                 ["Duracion_Seleccion_Fin"] = selectionDurationMinutes,
-                ["TOTAL_DURACION_ACTIVIDAD"] = totalDurationMinutes
+                ["TOTAL_DURACION_ACTIVIDAD"] = totalDurationMinutes,
+                ["ESTADO_ACTIVIDA_MODULO_RAD"] = 0
             },
             Filters = new()
             {
