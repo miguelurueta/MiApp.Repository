@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
@@ -18,12 +17,16 @@ public sealed record WorkflowManagedRadicacionRow(
     int State,
     int TemplateId,
     string TemplateName,
-    string Radicado);
+    string Radicado)
+{
+    public WorkflowManagedRadicacionRow() : this(0, 0, 0, 0, string.Empty, string.Empty) { }
+}
 
 public sealed record WorkflowManagedResponseRow(
     long ResponseId,
     string Radicado,
     long WorkflowTaskId,
+    int InternalResponsibleId,
     DateTime? ResponseDate,
     string? ResponseRadicado,
     long? ResponseDocumentId,
@@ -36,7 +39,12 @@ public sealed record WorkflowManagedResponseRow(
     int? ApprovalState,
     DateTime? ApprovalDate,
     int? ApprovalRequestId,
-    int ResponseDocumentTypeId);
+    int ResponseDocumentTypeId)
+{
+    public WorkflowManagedResponseRow() : this(
+        0, string.Empty, 0, 0, null, null, null, null, null, null, null, null,
+        null, null, null, null, 0) { }
+}
 
 public sealed record WorkflowManagedDestinationRow(
     int InternalResponsibleId,
@@ -44,15 +52,29 @@ public sealed record WorkflowManagedDestinationRow(
     int WorkflowGroupId,
     int ActivityId,
     string WorkflowUserName,
-    string ActivityName);
+    string ActivityName)
+{
+    public WorkflowManagedDestinationRow() : this(0, 0, 0, 0, string.Empty, string.Empty) { }
+}
 
-public sealed record WorkflowManagedPendingApprovalRow(long ApprovalRequestId);
+public sealed record WorkflowManagedPendingApprovalRow(long ApprovalRequestId)
+{
+    public WorkflowManagedPendingApprovalRow() : this(0) { }
+}
 
 public sealed record WorkflowManagedRepositoryResult<T>(
     WorkflowManagedRepositoryStatus Status,
     T? Value) where T : class
 {
     public bool IsReady => Status == WorkflowManagedRepositoryStatus.Ready && Value is not null;
+}
+
+public sealed class WorkflowManagedDestinationRepositoryException(
+    string stage,
+    Exception? innerException = null)
+    : InvalidOperationException("Managed destination persistence query failed.", innerException)
+{
+    public string Stage { get; } = stage;
 }
 
 public interface IWorkflowManagedDestinationRepository
@@ -69,7 +91,7 @@ public interface IWorkflowManagedDestinationRepository
         long responseId, string radicacionAlias, CancellationToken cancellationToken);
 
     Task<WorkflowManagedRepositoryResult<WorkflowManagedDestinationRow>> ResolveDestinationAsync(
-        string templateName, string radicado, int routeId,
+        int internalResponsibleId, int routeId,
         string radicacionAlias, string workflowAlias,
         CancellationToken cancellationToken);
 }
@@ -83,10 +105,6 @@ public sealed class WorkflowManagedDestinationRepository(
     IDapperCrudEngine crud,
     IWorkflowDatabaseDialect dialect) : IWorkflowManagedDestinationRepository
 {
-    private static readonly Regex Identifier = new(
-        "^[A-Za-z_][A-Za-z0-9_]*$",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
-
     public Task<WorkflowManagedRepositoryResult<WorkflowManagedRadicacionRow>> ResolveRadicacionAsync(
         long radicacionStateId, long workflowTaskId, int templateId,
         string radicacionAlias, CancellationToken cancellationToken)
@@ -107,13 +125,13 @@ public sealed class WorkflowManagedDestinationRepository(
             ],
             Filters = new()
             {
-                ["estado.id_estado_radicado"] = radicacionStateId,
-                ["estado.id_tarea_workflow"] = workflowTaskId,
-                ["estado.system_plantilla_radicado_id_Plantilla"] = templateId,
-                ["estado.estado"] = 0
+                ["id_estado_radicado"] = radicacionStateId,
+                ["id_tarea_workflow"] = workflowTaskId,
+                ["system_plantilla_radicado_id_Plantilla"] = templateId,
+                ["estado"] = 0
             },
             Limit = 2
-        }, cancellationToken);
+        }, "radicacion", cancellationToken);
     }
 
     public Task<WorkflowManagedRepositoryResult<WorkflowManagedResponseRow>> ResolveResponseAsync(
@@ -128,14 +146,14 @@ public sealed class WorkflowManagedDestinationRepository(
         {
             DefaultAlias = radicacionAlias,
             TableName = dialect.RadicacionAliasLocalCrudTable("ra_respuesta_radicado"),
-            RawSelect = "ID_RESPUESTA_RADICADO AS ResponseId, RADICADO AS Radicado, ID_TAREA_WF AS WorkflowTaskId, FECHA_RESPUETA AS ResponseDate, RADICADO_RESPUESTA AS ResponseRadicado, ID_IMAGEN_RESPUESTA AS ResponseDocumentId, GABINETE_RESPUESTA AS ResponseCabinet, MEDIO_ENVIO AS DeliveryMethod, EMPRESA_ENVIO AS ShippingCompany, GUIA_ENVIO AS ShippingGuide, FECHA_ENVIO AS ShippingDate, ESTADO_RESPUESTA AS ResponseState, ESTADO_APROBACION AS ApprovalState, FECHA_REGISTRO_APROBACION AS ApprovalDate, ID_SOLICITUDES_APROBACION_RESP AS ApprovalRequestId, ID_TIPO_DOC_RESPUESTA AS ResponseDocumentTypeId",
+            RawSelect = "ID_RESPUESTA_RADICADO AS ResponseId, RADICADO AS Radicado, ID_TAREA_WF AS WorkflowTaskId, ID_REMIT_DEST_INT AS InternalResponsibleId, FECHA_RESPUETA AS ResponseDate, RADICADO_RESPUESTA AS ResponseRadicado, ID_IMAGEN_RESPUESTA AS ResponseDocumentId, GABINETE_RESPUESTA AS ResponseCabinet, MEDIO_ENVIO AS DeliveryMethod, EMPRESA_ENVIO AS ShippingCompany, GUIA_ENVIO AS ShippingGuide, FECHA_ENVIO AS ShippingDate, ESTADO_RESPUESTA AS ResponseState, ESTADO_APROBACION AS ApprovalState, FECHA_REGISTRO_APROBACION AS ApprovalDate, ID_SOLICITUDES_APROBACION_RESP AS ApprovalRequestId, ID_TIPO_DOC_RESPUESTA AS ResponseDocumentTypeId",
             Filters = new()
             {
                 ["ID_TAREA_WF"] = workflowTaskId,
                 ["RADICADO"] = radicado
             },
             Limit = 2
-        }, cancellationToken);
+        }, "response", cancellationToken);
     }
 
     public async Task<bool> HasPendingApprovalAsync(
@@ -158,32 +176,19 @@ public sealed class WorkflowManagedDestinationRepository(
             Limit = 1
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        EnsureSuccess(result.Success, result.Message);
+        EnsureSuccess(result.Success, result.Message, "approval");
         return result.Data?.Any() == true;
     }
 
     public async Task<WorkflowManagedRepositoryResult<WorkflowManagedDestinationRow>> ResolveDestinationAsync(
-        string templateName, string radicado, int routeId,
+        int internalResponsibleId, int routeId,
         string radicacionAlias, string workflowAlias,
         CancellationToken cancellationToken)
     {
-        if (!IsIdentifier(templateName)) return Invalid<WorkflowManagedDestinationRow>();
-        ArgumentException.ThrowIfNullOrWhiteSpace(radicado);
+        if (internalResponsibleId <= 0) return Missing<WorkflowManagedDestinationRow>();
         if (routeId <= 0) throw new ArgumentOutOfRangeException(nameof(routeId));
         ArgumentException.ThrowIfNullOrWhiteSpace(radicacionAlias);
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
-
-        var responsible = await OneAsync<ResponsibleRow>(new QueryOptions
-        {
-            DefaultAlias = radicacionAlias,
-            TableName = dialect.RadicacionAliasLocalCrudTable(templateName),
-            RawSelect = "Remit_Dest_Interno_id_Remit_Dest_Int AS InternalResponsibleId",
-            Filters = new() { ["Consecutivo_Rad"] = radicado },
-            Limit = 2
-        }, cancellationToken).ConfigureAwait(false);
-        if (!responsible.IsReady) return ConvertResult<ResponsibleRow, WorkflowManagedDestinationRow>(responsible);
-        var internalResponsibleId = ToPositiveInt(responsible.Value!.InternalResponsibleId);
-        if (internalResponsibleId == 0) return Missing<WorkflowManagedDestinationRow>();
 
         var relation = await OneAsync<WorkflowRelationRow>(new QueryOptions
         {
@@ -192,10 +197,10 @@ public sealed class WorkflowManagedDestinationRepository(
             RawSelect = "responsable.Relacion_Workflow AS WorkflowUserId",
             Filters = new()
             {
-                ["responsable.id_Remit_Dest_Int"] = internalResponsibleId
+                ["id_Remit_Dest_Int"] = internalResponsibleId
             },
             Limit = 2
-        }, cancellationToken).ConfigureAwait(false);
+        }, "workflow-relation", cancellationToken).ConfigureAwait(false);
         if (!relation.IsReady) return ConvertResult<WorkflowRelationRow, WorkflowManagedDestinationRow>(relation);
         var workflowUserId = ToPositiveInt(relation.Value!.WorkflowUserId);
         if (workflowUserId == 0) return Missing<WorkflowManagedDestinationRow>();
@@ -207,11 +212,11 @@ public sealed class WorkflowManagedDestinationRepository(
             RawSelect = "usuario.idU_suario AS WorkflowUserId, usuario.Grupos_Workflow_Id_Grupo AS WorkflowGroupId, usuario.Nombre_Usuario AS WorkflowUserName",
             Filters = new()
             {
-                ["usuario.idU_suario"] = workflowUserId,
-                ["usuario.ESTADO_USUARIO"] = 1
+                ["idU_suario"] = workflowUserId,
+                ["ESTADO_USUARIO"] = 1
             },
             Limit = 2
-        }, cancellationToken).ConfigureAwait(false);
+        }, "workflow-user", cancellationToken).ConfigureAwait(false);
         if (!destination.IsReady) return ConvertResult<DestinationProjectionRow, WorkflowManagedDestinationRow>(destination);
         var projected = destination.Value!;
         var workflowGroupId = ToPositiveInt(projected.WorkflowGroupId);
@@ -229,11 +234,12 @@ public sealed class WorkflowManagedDestinationRepository(
             ],
             Filters = new()
             {
-                ["grupo.ID_GRUPO"] = workflowGroupId,
-                ["grupo.Rutas_Workflow_id_Ruta"] = routeId
+                ["ID_GRUPO"] = workflowGroupId
             },
+            RawConditions = ["AND grupo.Rutas_Workflow_id_Ruta = @ManagedRouteId"],
+            RawParameters = new() { ["ManagedRouteId"] = routeId },
             Limit = 2
-        }, cancellationToken).ConfigureAwait(false);
+        }, "activity", cancellationToken).ConfigureAwait(false);
         if (!activity.IsReady) return ConvertResult<ActivityRow, WorkflowManagedDestinationRow>(activity);
         var activityId = ToPositiveInt(activity.Value!.ActivityId);
         if (activityId == 0 || string.IsNullOrWhiteSpace(projected.WorkflowUserName)
@@ -251,12 +257,12 @@ public sealed class WorkflowManagedDestinationRepository(
     }
 
     private async Task<WorkflowManagedRepositoryResult<T>> OneAsync<T>(
-        QueryOptions options, CancellationToken cancellationToken) where T : class
+        QueryOptions options, string stage, CancellationToken cancellationToken) where T : class
     {
         cancellationToken.ThrowIfCancellationRequested();
         var result = await crud.GetAllAsync<T>(options).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        EnsureSuccess(result.Success, result.Message);
+        EnsureSuccess(result.Success, result.Message, stage);
         var rows = result.Data?.Take(2).ToArray() ?? [];
         return rows.Length switch
         {
@@ -266,14 +272,13 @@ public sealed class WorkflowManagedDestinationRepository(
         };
     }
 
-    private static void EnsureSuccess(bool success, string? message)
+    private static void EnsureSuccess(bool success, string? message, string stage)
     {
-        if (!success) throw new InvalidOperationException(
-            string.IsNullOrWhiteSpace(message) ? "Managed destination query failed." : message);
+        if (!success) throw new WorkflowManagedDestinationRepositoryException(
+            stage,
+            new InvalidOperationException(
+                string.IsNullOrWhiteSpace(message) ? "Managed destination query failed." : message));
     }
-
-    private static bool IsIdentifier(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && Identifier.IsMatch(value);
 
     private static int ToPositiveInt(object? value)
     {
@@ -299,7 +304,6 @@ public sealed class WorkflowManagedDestinationRepository(
         WorkflowManagedRepositoryResult<TSource> source)
         where TSource : class where TTarget : class => new(source.Status, null);
 
-    private sealed class ResponsibleRow { public object? InternalResponsibleId { get; set; } }
     private sealed class WorkflowRelationRow { public object? WorkflowUserId { get; set; } }
     private sealed class DestinationProjectionRow
     {
