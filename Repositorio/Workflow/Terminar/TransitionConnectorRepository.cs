@@ -48,8 +48,7 @@ public sealed class TransitionConnectorRepository(
             {
                 ["id_Ruta"] = routeId,
                 ["Listado_Actividades_Workflow_Id_Actividad"] = sourceActivityId
-            },
-            Limit = 2
+            }
         }, cancellationToken).ConfigureAwait(false);
         return result;
     }
@@ -77,8 +76,7 @@ public sealed class TransitionConnectorRepository(
                 ["IDENT_ACTIVIDAD_FLUJO_TRAB_FUENTE"] = sourceFlowActivityId
             },
             RawConditions = ["AND (ID_USUARIO_WORKFLOW_FUENTE IS NULL OR ID_USUARIO_WORKFLOW_FUENTE = @WorkflowUserId)"],
-            RawParameters = new() { ["WorkflowUserId"] = workflowUserId },
-            Limit = 2
+            RawParameters = new() { ["WorkflowUserId"] = workflowUserId }
         }, cancellationToken).ConfigureAwait(false);
     }
 
