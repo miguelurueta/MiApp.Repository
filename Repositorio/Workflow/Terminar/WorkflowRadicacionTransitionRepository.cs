@@ -4,7 +4,12 @@ namespace MiApp.Repository.Repositorio.Workflow.Terminar;
 
 public enum WorkflowRadicacionUpdateResolution { NotRequired = 0, Updated = 1 }
 
-public sealed record TrustedRadicacionStateTransition(long RadicacionStateId, long WorkflowTaskId, int ExpectedState, int TargetState);
+public sealed record TrustedRadicacionStateTransition(long RadicacionStateId, long WorkflowTaskId, int ExpectedState, int TargetState)
+{
+    public long ResponseId { get; init; }
+    public int WorkflowRouteId { get; init; }
+    public bool BindLegacyResponse { get; init; }
+}
 
 public interface IWorkflowRadicacionTransitionStore
 {

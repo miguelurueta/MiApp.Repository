@@ -2,6 +2,12 @@ using MiApp.Models.Models.Workflow.Terminar;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
 
+public enum WorkflowTerminationSource
+{
+    ManualConnector = 1,
+    ManagedDestination = 2
+}
+
 public sealed record TrustedWorkflowTerminationAudit(
     long WorkflowUserId,
     long WorkflowTaskId,
@@ -12,6 +18,8 @@ public sealed record TrustedWorkflowTerminationAudit(
     WorkflowTransitionOperation Operation = WorkflowTransitionOperation.Normal)
 {
     public long? EffectiveCreatedStateId => CreatedStateId ?? SuccessorTaskId;
+    public WorkflowTerminationSource Source { get; init; } = WorkflowTerminationSource.ManualConnector;
+    public long? ConnectorId { get; init; }
 }
 
 public interface IWorkflowTerminationAuditStore

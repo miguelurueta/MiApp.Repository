@@ -207,7 +207,6 @@ public sealed class MySqlWorkflowTaskLockReader : IWorkflowTaskLockReader
                 Estado_Prioridad AS Priority
             FROM estados_tarea_workflow
             WHERE Inicio_Tareas_Workflow_id_Tarea = @TaskId
-              AND FECHA_SELECCION IS NOT NULL
               AND FECHA_FIN IS NULL
               AND ESTADO_TAREA = @ActiveTaskState
             ORDER BY id_Estado DESC

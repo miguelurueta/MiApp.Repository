@@ -88,8 +88,10 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     registered.Add(column);
                 }
 
-                AddColumn("Destinatario_Externo_id_Dest_Ext", values.DestinatarioExternoId);
-                AddColumn("Remit_Dest_Interno_id_Remit_Dest_Int", values.RemitDestInternoId);
+                // Physical names are historical: legacy production stores the internal
+                // responsible in Destinatario_Externo and the external sender in Remit_Dest_Interno.
+                AddColumn("Destinatario_Externo_id_Dest_Ext", values.RemitDestInternoId);
+                AddColumn("Remit_Dest_Interno_id_Remit_Dest_Int", values.DestinatarioExternoId);
                 AddColumn("Usuario_Radicador_id_usuario", values.IdUsuarioRadicador);
                 AddColumn("System_Plantilla_Radicado_id_Plantilla", request.IdPlantilla);
                 AddColumn("Consecutivo_Rad", values.ConsecutivoRadTexto);

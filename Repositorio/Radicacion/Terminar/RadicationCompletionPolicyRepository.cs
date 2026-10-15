@@ -63,8 +63,8 @@ public sealed class RadicationCompletionPolicyRepository : IRadicationCompletion
                     "idEstadoRadicado");
             }
 
-            var record = result.Data?.FirstOrDefault();
-            if (record == null)
+            var records = result.Data?.Take(2).ToArray() ?? [];
+            if (records.Length == 0)
             {
                 return Failure(
                     "RADICACION_RECORD_NOT_FOUND_OR_NOT_AVAILABLE",
@@ -73,11 +73,20 @@ public sealed class RadicationCompletionPolicyRepository : IRadicationCompletion
                     "idEstadoRadicado");
             }
 
+            if (records.Length != 1)
+            {
+                return Failure(
+                    "RADICACION_COMPLETION_POLICY_AMBIGUOUS",
+                    "Se encontró más de un estado para el identificador solicitado.",
+                    "No fue posible determinar una política de terminación única.",
+                    "idEstadoRadicado");
+            }
+
             return new AppResponses<RadicationCompletionPolicyRecord>
             {
                 success = true,
                 message = "OK",
-                data = record,
+                data = records[0],
                 errors = []
             };
         }
@@ -120,7 +129,7 @@ public sealed class RadicationCompletionPolicyRepository : IRadicationCompletion
             {
                 ["id_estado_radicado"] = idEstadoRadicado
             },
-            Limit = 1,
+            Limit = 2,
             DefaultAlias = defaultDbAlias
         };
     }

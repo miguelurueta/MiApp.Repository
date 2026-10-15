@@ -56,6 +56,11 @@ public interface IWorkflowTerminationPreparationTaskRepository
         long taskId,
         string workflowAlias,
         CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<WorkflowTerminationPreparationTask>> FindActiveAsync(
+        long taskId,
+        string workflowAlias,
+        CancellationToken cancellationToken);
 }
 
 public sealed class WorkflowTerminationPreparationTaskRepository(
@@ -65,6 +70,16 @@ public sealed class WorkflowTerminationPreparationTaskRepository(
 {
     public async Task<IReadOnlyList<WorkflowTerminationPreparationTask>> FindSelectedActiveAsync(
         long taskId, string workflowAlias, CancellationToken cancellationToken)
+        => await FindActiveCoreAsync(taskId, workflowAlias, requireSelection: true, cancellationToken)
+            .ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<WorkflowTerminationPreparationTask>> FindActiveAsync(
+        long taskId, string workflowAlias, CancellationToken cancellationToken)
+        => await FindActiveCoreAsync(taskId, workflowAlias, requireSelection: false, cancellationToken)
+            .ConfigureAwait(false);
+
+    private async Task<IReadOnlyList<WorkflowTerminationPreparationTask>> FindActiveCoreAsync(
+        long taskId, string workflowAlias, bool requireSelection, CancellationToken cancellationToken)
     {
         if (taskId <= 0) throw new ArgumentOutOfRangeException(nameof(taskId));
         if (string.IsNullOrWhiteSpace(workflowAlias))
@@ -85,11 +100,16 @@ public sealed class WorkflowTerminationPreparationTaskRepository(
                 ["Inicio_Tareas_Workflow_id_Tarea"] = taskId,
                 ["ESTADO_TAREA"] = 0
             },
-            AdvancedFilters =
-            [
-                new AdvancedFilterCondition { Column = "FECHA_SELECCION", Operators = "IS NOT NULL", Value = 0 },
-                new AdvancedFilterCondition { Column = "FECHA_FIN", Operators = "IS NULL", Value = 0 }
-            ],
+            AdvancedFilters = requireSelection
+                ?
+                [
+                    new AdvancedFilterCondition { Column = "FECHA_SELECCION", Operators = "IS NOT NULL", Value = 0 },
+                    new AdvancedFilterCondition { Column = "FECHA_FIN", Operators = "IS NULL", Value = 0 }
+                ]
+                :
+                [
+                    new AdvancedFilterCondition { Column = "FECHA_FIN", Operators = "IS NULL", Value = 0 }
+                ],
             OrderByFields = [new OrderByField { Column = "id_Estado", Direction = "DESC" }],
             Limit = 2
         }).ConfigureAwait(false);

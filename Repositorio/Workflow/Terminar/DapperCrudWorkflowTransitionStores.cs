@@ -1,3 +1,4 @@
+using Dapper;
 using MiApp.Models.Models.Workflow.Terminar;
 using MiApp.Repository.DataAccess;
 using System.Text.Json;
@@ -28,7 +29,7 @@ public sealed class DapperCrudWorkflowSuccessorTaskStore(
                 ["Inicio_Tareas_Workflow_Rutas_Workflow_id_Ruta"] = instruction.RouteId,
                 ["Inicio_Tareas_Workflow_id_Tarea"] = workflowTaskId,
                 ["Id_Actividad"] = instruction.ActivityId,
-                ["FECHA_INICIO"] = DateTime.UtcNow,
+                ["FECHA_INICIO"] = DateTime.Now,
                 ["ESTADO_PRIORIDAD"] = instruction.StatePriority,
                 ["ESTADO_TAREA"] = 0,
                 ["Id_Usuario"] = instruction.WorkflowUserId.HasValue ? instruction.WorkflowUserId.Value : null!,
@@ -77,6 +78,33 @@ public sealed class DapperCrudWorkflowRadicacionTransitionStore(
             }
         }, scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
         if (!result.Success) throw new InvalidOperationException("The DA conditional update failed.");
+
+        if (transition.BindLegacyResponse)
+        {
+            if (transition.ResponseId <= 0 || transition.WorkflowRouteId <= 0)
+                throw new InvalidOperationException("Trusted legacy response binding is incomplete.");
+
+            var responseAffected = await scope.Connection.ExecuteAsync(new CommandDefinition(
+                $"""
+                UPDATE {dialect.RadicacionCrudTable(schema, "ra_respuesta_radicado")}
+                SET ID_RUTA_WF = @WorkflowRouteId,
+                    ID_TAREA_WF = @WorkflowTaskId
+                WHERE ID_RESPUESTA_RADICADO = @ResponseId
+                  AND (ID_RUTA_WF IS NULL OR ID_RUTA_WF = 0 OR ID_RUTA_WF = @WorkflowRouteId)
+                  AND (ID_TAREA_WF IS NULL OR ID_TAREA_WF = 0 OR ID_TAREA_WF = @WorkflowTaskId);
+                """,
+                new
+                {
+                    transition.WorkflowRouteId,
+                    transition.WorkflowTaskId,
+                    transition.ResponseId
+                },
+                scope.Transaction,
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
+            if (responseAffected != 1)
+                throw new InvalidOperationException("The legacy response binding must affect exactly one record.");
+        }
+
         return result.TotalRecords ?? 0;
     }
 }
@@ -88,17 +116,23 @@ public sealed class DapperCrudWorkflowTerminationAuditStore(
     public async Task<long> InsertAsync(TrustedWorkflowTerminationAudit audit, WorkflowTransitionScope scope, CancellationToken cancellationToken)
     {
         var operation = audit.Operation == WorkflowTransitionOperation.Final ? "final" : "normal";
-        var details = $"terminacion={operation};estado_cerrado={audit.ClosedStateId};estado_creado={audit.EffectiveCreatedStateId};radicacion_actualizada={(audit.RadicacionUpdated ? 1 : 0)}";
+        var source = audit.Source == WorkflowTerminationSource.ManagedDestination
+            ? "managed_destination"
+            : "manual_connector";
+        var connector = audit.ConnectorId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null";
+        var details = $"terminacion={operation};origen={source};conector={connector};estado_cerrado={audit.ClosedStateId};estado_creado={audit.EffectiveCreatedStateId};radicacion_actualizada={(audit.RadicacionUpdated ? 1 : 0)}";
         var result = await crud.InsertLongBeginTransV2Async(
             DapperCrudWorkflowSuccessorTaskStore.InsertOptions(dialect.WorkflowCrudTable("wf_log_workflow"), "id_log_workflow", new Dictionary<string, object>
             {
                 ["usuario_workflow_idU_suario"] = audit.WorkflowUserId,
-                ["fecha_hora"] = DateTime.UtcNow,
+                ["fecha_hora"] = DateTime.Now,
                 ["operacion"] = "Termina",
                 ["ID_TAREA_WORKFLOW"] = audit.WorkflowTaskId,
                 ["datos_operacion"] = details,
                 ["opcion"] = 4,
-                ["descripcion_opcion"] = audit.Operation == WorkflowTransitionOperation.Final
+                ["descripcion_opcion"] = audit.Source == WorkflowTerminationSource.ManagedDestination
+                    ? "TERMINACION DESTINO GESTIONADO"
+                    : audit.Operation == WorkflowTransitionOperation.Final
                     ? "TERMINACION FINAL"
                     : "TERMINACION NORMAL",
                 ["ip_transacion"] = string.Empty,
@@ -132,19 +166,26 @@ public sealed class DapperCrudWorkflowTaskTransitionStore(
         WorkflowTransitionScope scope,
         CancellationToken cancellationToken)
     {
-        var closedAt = DateTime.UtcNow;
-        var selectedAt = task.SelectedAt ?? closedAt;
+        var closedAt = DateTime.Now;
+        var selectedAt = task.SelectedAt ?? task.StartedAt;
         var selectionDurationMinutes = MinutesBetween(selectedAt, closedAt);
         var totalDurationMinutes = MinutesBetween(task.StartedAt, closedAt);
+        var updateValues = new Dictionary<string, object>
+        {
+            ["FECHA_FIN"] = closedAt,
+            ["Duracion_Seleccion_Fin"] = selectionDurationMinutes,
+            ["TOTAL_DURACION_ACTIVIDAD"] = totalDurationMinutes,
+            ["ESTADO_ACTIVIDA_MODULO_RAD"] = 0
+        };
+        if (!task.SelectedAt.HasValue)
+        {
+            updateValues["FECHA_SELECCION"] = selectedAt;
+            updateValues["Duracion_Inicio_Seleccion"] = 0;
+        }
         var result = await crud.UpdateExactBeginTransV2Async(new QueryOptions
         {
             TableName = dialect.WorkflowCrudTable("estados_tarea_workflow"),
-            UpdateValues = new()
-            {
-                ["FECHA_FIN"] = closedAt,
-                ["Duracion_Seleccion_Fin"] = selectionDurationMinutes,
-                ["TOTAL_DURACION_ACTIVIDAD"] = totalDurationMinutes
-            },
+            UpdateValues = updateValues,
             Filters = new()
             {
                 ["id_Estado"] = task.StateId,
@@ -182,7 +223,7 @@ public sealed class DapperCrudWorkflowIdempotencyStore(
         WorkflowTransitionScope scope,
         CancellationToken cancellationToken)
     {
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
         var result = await crud.InsertLongBeginTransV2Async(
             DapperCrudWorkflowSuccessorTaskStore.InsertOptions(
                 dialect.WorkflowCrudTable("workflow_terminaciones_idempotencia"),
@@ -235,7 +276,7 @@ public sealed class DapperCrudWorkflowIdempotencyStore(
                 ["radicacion_actualizada"] = canonicalResult.RadicacionUpdated,
                 ["codigo_resultado"] = "WORKFLOW_TERMINATION_COMPLETED",
                 ["resultado_canonico"] = JsonSerializer.Serialize(canonicalResult, JsonOptions),
-                ["fecha_actualizacion"] = DateTime.UtcNow
+                ["fecha_actualizacion"] = DateTime.Now
             },
             Filters = new()
             {
