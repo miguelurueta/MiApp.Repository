@@ -5,10 +5,13 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.InstrumentosArchivistico
 public interface IInstrumentoArchivisticoRepository
 {
     Task<IReadOnlyList<InstrumentoArchivisticoRow>> ListAsync(int? idOrganigrama, bool soloActivos, string defaultAlias);
+    Task<IReadOnlyList<InstrumentoArchivisticoRow>> ListForCreationAsync(int idOrganigrama, int idArea, string defaultAlias);
     Task<InstrumentoArchivisticoRow?> GetByIdAsync(int idInstrumento, string defaultAlias);
-    Task<int?> GetActiveOrganigramaAsync(string defaultAlias);
+    Task<IReadOnlyList<int>> ListActiveOrganigramaIdsAsync(string defaultAlias);
+    Task<UserPrimaryAreaRow?> GetUserPrimaryAreaAsync(int idUsuario, string defaultAlias);
     Task<IReadOnlyList<int>> GetAuthorizedAreaIdsAsync(int idUsuario, int idOrganigrama, string defaultAlias);
     Task<IReadOnlyList<InstrumentoArchivisticoSerieRow>> ListSeriesAsync(int idInstrumento, IReadOnlyCollection<int>? authorizedAreaIds, string defaultAlias);
+    Task<IReadOnlyList<InstrumentoArchivisticoSerieRow>> ListSeriesAsync(int idInstrumento, int idArea, IReadOnlyCollection<int>? authorizedAreaIds, string defaultAlias);
     Task<InstrumentoArchivisticoSerieRow?> GetSeriesAsync(int idInstrumento, int idSerie, IReadOnlyCollection<int>? authorizedAreaIds, string defaultAlias);
     Task<IReadOnlyList<InstrumentoArchivisticoSubSerieRow>> ListSubSeriesAsync(int idInstrumento, int idSerie, string defaultAlias);
 }
@@ -43,4 +46,12 @@ public sealed class InstrumentoArchivisticoRow
     public int? IdOrganigrama { get; init; }
     public int EstadoInstrumento { get; init; }
     public string? Descripcion { get; init; }
+}
+
+public sealed class UserPrimaryAreaRow
+{
+    public int IdArea { get; init; }
+    public int IdOrganigrama { get; init; }
+    public int EstadoArea { get; init; }
+    public int EstadoPublicoArea { get; init; }
 }

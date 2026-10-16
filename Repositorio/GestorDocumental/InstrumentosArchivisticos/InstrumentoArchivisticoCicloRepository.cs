@@ -15,11 +15,17 @@ public sealed class InstrumentoArchivisticoCicloRepository : IInstrumentoArchivi
             TableName = "ra_registro_instrumento_archivistico",
             DefaultAlias = defaultAlias,
             Limit = 1,
-            Filters = new Dictionary<string, object> { ["id_instrumento"] = idInstrumento },
+            Filters = new Dictionary<string, object>
+            {
+                ["id_instrumento"] = idInstrumento,
+                ["Estado_instrumento"] = 1
+            },
             Columns =
             [
                 "id_instrumento AS IdInstrumento",
-                "id_tipo_instrumento AS IdTipoInstrumento"
+                "id_tipo_instrumento AS IdTipoInstrumento",
+                "registro_organigrama_ID_ORGANIGRAMA AS IdOrganigrama",
+                "Estado_instrumento AS EstadoInstrumento"
             ]
         });
 
