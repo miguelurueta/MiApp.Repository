@@ -186,11 +186,12 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             ["NOMBRE_ORGANIGRAMA AS Name"]);
         var area = await OneAsync<NameLookup>("areas_depart_radicacion", alias,
             new() { ["Codigo_Area"] = idArea, ["Registro_Organigrama_Id_Organigrama"] = idOrganigrama,
-                ["Estado_Area"] = 1 }, ["Nombre_Area AS Name"]);
+                ["Estado_Area"] = 1, ["Estado_Publico_Area"] = 1 }, ["Nombre_Area AS Name"]);
         var series = await OneAsync<NameLookup>("series_documentales", alias,
             new() { ["Id_Series"] = idSerie,
                 ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento,
-                ["Areas_Depart_Radicacion_Codigo_Area"] = idArea }, ["NOMBRE_SERIE AS Name"]);
+                ["Areas_Depart_Radicacion_Codigo_Area"] = idArea,
+                ["Estado_Publico_Serie"] = 1 }, ["NOMBRE_SERIE AS Name"]);
         if (type is null || documentType is null || instrument is null || cycle is null
             || organization is null || area is null || series is null) return null;
 
@@ -200,7 +201,9 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             subseries = await OneAsync<NameLookup>("subseries_documentales", alias,
                 new() { ["Id_SubSeries"] = idSubSerie.Value,
                     ["Series_Documentales_Id_Series"] = idSerie,
-                    ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento }, ["NOMBRE_SUB_SERIE AS Name"]);
+                    ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento,
+                    ["Estado_SubSerie"] = 1,
+                    ["Estado_Publico_Sub_Serie"] = 1 }, ["NOMBRE_SUB_SERIE AS Name"]);
             if (subseries is null) return null;
         }
         var unit = idUnidadConservacion is > 0
@@ -209,6 +212,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                     ["ACTIVO_PARA_EXPEDIENTE"] = 1 }, ["NOMBRE_TIPO_UNIDAD AS Name"])
             : null;
         if (type.RequiresUnit == 1 && unit is null) return null;
+        if (idUnidadConservacion is > 0 && unit is null) return null;
         var fondo = idFondo is > 0
             ? await OneAsync<NameLookup>("ra_de_fondo_documental", alias,
                 new() { ["Id_fondo_documental"] = idFondo.Value, ["estado_ciclo_archivo"] = 1 },

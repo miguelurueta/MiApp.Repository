@@ -42,13 +42,19 @@ public sealed class InstrumentoArchivisticoRepository : IInstrumentoArchivistico
             TableName = "ra_registro_instrumento_archivistico AS i",
             DefaultAlias = defaultAlias,
             RawSelect = "DISTINCT i.id_instrumento AS IdInstrumento, i.nombre_instrumento AS NombreInstrumento, i.id_tipo_instrumento AS IdTipoInstrumento, i.registro_organigrama_ID_ORGANIGRAMA AS IdOrganigrama, i.Estado_instrumento AS EstadoInstrumento, i.Descripcion AS Descripcion",
-            Joins = ["INNER JOIN series_documentales AS s ON s.Ra_registro_instrumento_archivistico_id_instrumento = i.id_instrumento"],
+            Joins =
+            [
+                "INNER JOIN series_documentales AS s ON s.Ra_registro_instrumento_archivistico_id_instrumento = i.id_instrumento",
+                "INNER JOIN areas_depart_radicacion AS a ON a.Codigo_Area = s.Areas_Depart_Radicacion_Codigo_Area AND a.Registro_Organigrama_Id_Organigrama = i.registro_organigrama_ID_ORGANIGRAMA"
+            ],
             RawConditions =
             [
                 "WHERE i.Estado_instrumento = 1",
                 "AND i.registro_organigrama_ID_ORGANIGRAMA = @IdOrganigrama",
                 "AND s.Areas_Depart_Radicacion_Codigo_Area = @IdArea",
-                "AND s.Estado_Publico_Serie = 1"
+                "AND s.Estado_Publico_Serie = 1",
+                "AND a.Estado_Area = 1",
+                "AND a.Estado_Publico_Area = 1"
             ],
             RawParameters = new Dictionary<string, object>
             {
@@ -148,7 +154,8 @@ public sealed class InstrumentoArchivisticoRepository : IInstrumentoArchivistico
             TableName = "series_documentales", DefaultAlias = defaultAlias,
             Filters = new Dictionary<string, object>
             {
-                ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento
+                ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento,
+                ["Estado_Publico_Serie"] = 1
             },
             Columns = ["Id_Series AS IdSerie", "Consecutivo_serie AS ConsecutivoSerie", "NOMBRE_SERIE AS NombreSerie", "Ra_registro_instrumento_archivistico_id_instrumento AS IdInstrumento", "Areas_Depart_Radicacion_Codigo_Area AS IdArea", "Estado_Publico_Serie AS EstadoPublicoSerie"],
             OrderByFields = [new OrderByField { Column = "Areas_Depart_Radicacion_Codigo_Area", Direction = "ASC" }, new OrderByField { Column = "Consecutivo_serie", Direction = "ASC" }]
