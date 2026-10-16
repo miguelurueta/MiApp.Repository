@@ -8,8 +8,7 @@ public sealed record ExpedienteCreateLookup(
     string TipoExpediente, int RequiereUnidadConservacion,
     string TipoUnidadDocumental, string? UnidadConservacion,
     string Organigrama, string Area, string? Fondo, string Ciclo,
-    string Serie, string? SubSerie, string? Responsable,
-    string? IdentificacionResponsable, int Disco, string RutaBase,
+    string Serie, string? SubSerie, int Disco, string RutaBase,
     string Autor, string Entidad);
 
 public sealed record ExpedienteWriteCommand(
@@ -18,7 +17,8 @@ public sealed record ExpedienteWriteCommand(
     int IdTipoExpediente, int IdTipoUnidadDocumental, int IdInstrumento,
     int IdCiclo, int? IdFondo, int IdOrganigrama, int IdArea,
     int IdSerie, int? IdSubSerie, DateTime FechaExtremaInicial,
-    DateTime? FechaExtremaFinal, int NumeroFolios, int? IdResponsable,
+    DateTime? FechaExtremaFinal, int NumeroFolios,
+    string? ResponsibleName, string? ResponsibleIdentification,
     int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
     DateTime? FechaRetencionCentral, ExpedienteCreateLookup Lookup);
 
@@ -33,7 +33,7 @@ public sealed record ExpedienteEditRecord(
     int? IdTipoUnidadDocumental, int? IdInstrumento, int? IdCiclo,
     int? IdFondo, int? IdOrganigrama, int? IdArea, int? IdSerie,
     int? IdSubSerie, DateTime? FechaExtremaInicial, DateTime? FechaExtremaFinal,
-    int? NumeroFolios, string? NombreResponsable, string? IdentificacionResponsable, int? IdResponsable,
+    int? NumeroFolios, string? NombreResponsable, string? IdentificacionResponsable,
     int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
     DateTime? FechaRetencionCentral, DateTime? FechaRegistro);
 
@@ -43,14 +43,12 @@ public sealed record ExpedienteEditCommand(
     int IdTipoUnidadDocumental, int IdInstrumento, int IdCiclo, int? IdFondo,
     int IdOrganigrama, int IdArea, int IdSerie, int? IdSubSerie,
     DateTime FechaExtremaInicial, DateTime? FechaExtremaFinal, int NumeroFolios,
-    int? IdResponsable, int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
+    int? IdUnidadConservacion, DateTime? FechaRetencionGestion,
     DateTime? FechaRetencionCentral, DateTime ExpectedVersion,
     string? ResponsibleName, string? ResponsibleIdentification,
     ExpedienteCreateLookup Lookup, string CodigoUnico = "");
 
 public sealed record ExpedienteEditResult(int IdExpediente, string CodigoUnico, bool Updated);
-
-public sealed record ExpedienteResponsibleLookup(string Name, string Identification);
 
 public interface IExpedienteWriteRepository
 {
@@ -60,12 +58,9 @@ public interface IExpedienteWriteRepository
     Task<ExpedienteCreateLookup?> ResolveLookupAsync(
         int idTipoExpediente, int idTipoUnidadDocumental, int idInstrumento,
         int idCiclo, int? idFondo, int idOrganigrama, int idArea,
-        int idSerie, int? idSubSerie, int? idResponsable,
+        int idSerie, int? idSubSerie,
         int? idUnidadConservacion, int empresaId, int usuarioId,
         string alias, CancellationToken cancellationToken);
-
-    Task<ExpedienteResponsibleLookup?> ResolveResponsibleAsync(
-        int idResponsable, string alias, CancellationToken cancellationToken);
 
     Task<ExpedienteWriteResult> CreateAsync(
         ExpedienteWriteCommand command, string alias,
@@ -149,25 +144,6 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             var ids = organizations.Data.Select(x => x.IdOrganigrama).Where(x => x > 0).Distinct().ToList();
             if (ids.Count == 1) idOrganigrama = ids[0];
         }
-        int? idResponsable = null;
-        if (!string.IsNullOrWhiteSpace(row?.IdentificacionResponsable))
-        {
-            var responsables = await _engine.GetAllAsync<ResponsibleIdRow>(new QueryOptions
-            {
-                TableName = "remit_dest_interno",
-                DefaultAlias = alias,
-                Filters = new()
-                {
-                    ["IDENTIFICACION"] = row.IdentificacionResponsable.Trim(),
-                    ["Estado_Usuario"] = 1
-                },
-                Columns = ["id_Remit_Dest_Int AS IdResponsable"],
-                Limit = 2
-            });
-            if (!responsables.Success) throw new InvalidOperationException("EXPEDIENTE_RESPONSIBLE_READ_FAILED");
-            var ids = responsables.Data.Select(x => x.IdResponsable).Where(x => x > 0).Distinct().ToList();
-            if (ids.Count == 1) idResponsable = ids[0];
-        }
         return new ExpedienteEditRecord(
             row.IdExpediente, row.CodigoUnico ?? string.Empty, row.NombreExpediente,
             row.AliasExpediente, row.EstadoExpediente, row.EstadoPublico,
@@ -175,14 +151,14 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             row.IdTipoUnidadDocumental, row.IdInstrumento, row.IdCiclo, row.IdFondo,
             idOrganigrama, row.IdArea, row.IdSerie, row.IdSubSerie,
             row.FechaExtremaInicial, row.FechaExtremaFinal, row.NumeroFolios,
-            row.NombreResponsable, row.IdentificacionResponsable, idResponsable, row.IdUnidadConservacion,
+            row.NombreResponsable, row.IdentificacionResponsable, row.IdUnidadConservacion,
             row.FechaRetencionGestion, row.FechaRetencionCentral, row.FechaRegistro);
     }
 
     public async Task<ExpedienteCreateLookup?> ResolveLookupAsync(
         int idTipoExpediente, int idTipoUnidadDocumental, int idInstrumento,
         int idCiclo, int? idFondo, int idOrganigrama, int idArea,
-        int idSerie, int? idSubSerie, int? idResponsable,
+        int idSerie, int? idSubSerie,
         int? idUnidadConservacion, int empresaId, int usuarioId,
         string alias, CancellationToken cancellationToken)
     {
@@ -223,7 +199,8 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
         {
             subseries = await OneAsync<NameLookup>("subseries_documentales", alias,
                 new() { ["Id_SubSeries"] = idSubSerie.Value,
-                    ["Series_Documentales_Id_Series"] = idSerie }, ["NOMBRE_SUB_SERIE AS Name"]);
+                    ["Series_Documentales_Id_Series"] = idSerie,
+                    ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento }, ["NOMBRE_SUB_SERIE AS Name"]);
             if (subseries is null) return null;
         }
         var unit = idUnidadConservacion is > 0
@@ -238,12 +215,6 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                 ["Nombre_fondo_documental AS Name"])
             : null;
         if (idFondo is > 0 && fondo is null) return null;
-        var responsible = idResponsable is > 0
-            ? await OneAsync<PersonLookup>("remit_dest_interno", alias,
-                new() { ["id_Remit_Dest_Int"] = idResponsable.Value, ["Estado_Usuario"] = 1 },
-                ["Nombre_Remitente AS Name", "IDENTIFICACION AS Identification"])
-            : null;
-        if (idResponsable is > 0 && responsible is null) return null;
         var route = await OneAsync<RouteLookup>("ra_ruta_expediente", alias, [], ["DISCO AS Disk", "RUTA AS Path"]);
         var author = await OneAsync<PersonLookup>("remit_dest_interno", alias,
             new() { ["id_Remit_Dest_Int"] = usuarioId }, ["Nombre_Remitente AS Name", "Cargo_Remite AS Identification"]);
@@ -253,38 +224,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
 
         return new(type.Name!, type.RequiresUnit, documentType.Name!, unit?.Name,
             organization.Name!, area.Name!, fondo?.Name, cycle.Name!, series.Name!,
-            subseries?.Name, responsible?.Name, responsible?.Identification,
-            route.Disk, route.Path!, author.Name!, company.Name!);
-    }
-
-    public async Task<ExpedienteResponsibleLookup?> ResolveResponsibleAsync(
-        int idResponsable, string alias, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (idResponsable <= 0) return null;
-
-        var result = await _engine.GetAllAsync<PersonLookup>(new QueryOptions
-        {
-            TableName = "remit_dest_interno",
-            DefaultAlias = alias,
-            Filters = new()
-            {
-                ["id_Remit_Dest_Int"] = idResponsable,
-                ["Estado_Usuario"] = 1
-            },
-            Columns = ["Nombre_Remitente AS Name", "IDENTIFICACION AS Identification"],
-            Limit = 2
-        });
-        if (!result.Success)
-            throw new InvalidOperationException("EXPEDIENTE_RESPONSIBLE_READ_FAILED");
-
-        var matches = result.Data
-            .Where(item => !string.IsNullOrWhiteSpace(item.Name)
-                && !string.IsNullOrWhiteSpace(item.Identification))
-            .Select(item => new ExpedienteResponsibleLookup(item.Name!.Trim(), item.Identification!.Trim()))
-            .Distinct()
-            .ToList();
-        return matches.Count == 1 ? matches[0] : null;
+            subseries?.Name, route.Disk, route.Path!, author.Name!, company.Name!);
     }
 
     public async Task<ExpedienteWriteResult> CreateAsync(
@@ -331,8 +271,8 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                 ["NOMBRE_TIPO_UNIDAD_DOCUMENTAL"] = command.Lookup.TipoUnidadDocumental,
                 ["ESTADO_ARCHIVO_EXPEDIENTE"] = 0, ["ID_FONDO"] = command.IdFondo,
                 ["NOMBRE_FONDO"] = command.Lookup.Fondo, ["Id_tipos_ciclo_archivo"] = command.IdCiclo,
-                ["NOMBRE_CICLO_ARCHIVO"] = command.Lookup.Ciclo, ["NOMBRE_RESPONSABLE_EXPEDIENTE"] = command.Lookup.Responsable,
-                ["IDENFICACION_RESPONSABLE_EXPEDIENTE"] = command.Lookup.IdentificacionResponsable,
+                ["NOMBRE_CICLO_ARCHIVO"] = command.Lookup.Ciclo, ["NOMBRE_RESPONSABLE_EXPEDIENTE"] = command.ResponsibleName,
+                ["IDENFICACION_RESPONSABLE_EXPEDIENTE"] = command.ResponsibleIdentification,
                 ["ALEAS_EXPEDIENTE"] = command.AliasExpediente, ["Estado_Publico_Sub_Expediente"] = 0,
                 ["expediente_relacion_producion"] = 0, ["fecha_ret_central"] = command.FechaRetencionCentral,
                 ["fecha_ret_gestion"] = command.FechaRetencionGestion, ["id_instrumento"] = command.IdInstrumento,
@@ -498,7 +438,6 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
 
     private sealed class NameLookup { public string? Name { get; init; } }
     private sealed class ExpedienteTypeLookup { public string? Name { get; init; } public int RequiresUnit { get; init; } }
-    private sealed class ResponsibleIdRow { public int IdResponsable { get; init; } }
     private sealed class OrganizationIdRow { public int IdOrganigrama { get; init; } }
     private sealed class InstrumentLookup { public int Id { get; init; } public int Type { get; init; } }
     private sealed class PersonLookup { public string? Name { get; init; } public string? Identification { get; init; } }

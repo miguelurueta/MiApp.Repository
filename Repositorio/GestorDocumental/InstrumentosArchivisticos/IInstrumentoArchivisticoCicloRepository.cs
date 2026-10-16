@@ -12,6 +12,8 @@ public sealed class InstrumentoArchivisticoCicloContextRow
 {
     public int IdInstrumento { get; init; }
     public int IdTipoInstrumento { get; init; }
+    public int? IdOrganigrama { get; init; }
+    public int EstadoInstrumento { get; init; }
 }
 
 public sealed class InstrumentoArchivisticoCicloRow

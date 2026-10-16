@@ -22,11 +22,6 @@ public interface IOrganizationalStructureCatalogRepository
     Task<IReadOnlyList<OrganizationalAreaRow>> ListActiveAreasAsync(int organigramaId, IReadOnlyCollection<int>? authorizedAreaIds, string defaultAlias);
 }
 
-public interface IResponsableGestionRepository
-{
-    Task<IReadOnlyList<ResponsableGestionRow>> SearchAsync(string text, int limit, string defaultAlias);
-}
-
 public sealed class ExpedienteTypeCatalogRepository(IDapperCrudEngine engine) : IExpedienteTypeCatalogRepository
 {
     public async Task<IReadOnlyList<ExpedienteTypeRow>> ListActiveAsync(string defaultAlias)
@@ -117,43 +112,6 @@ public sealed class OrganizationalStructureCatalogRepository(IDapperCrudEngine e
         result.Success ? result.Data.ToList() : throw new InvalidOperationException(code);
 }
 
-public sealed class ResponsableGestionRepository(IDapperCrudEngine engine) : IResponsableGestionRepository
-{
-    public async Task<IReadOnlyList<ResponsableGestionRow>> SearchAsync(string text, int limit, string alias)
-    {
-        var result = await engine.GetAllAsync<ResponsableSourceRow>(new QueryOptions
-        {
-            TableName = "remit_dest_interno", DefaultAlias = alias, Limit = Math.Clamp(limit, 1, 50),
-            Filters = new Dictionary<string, object> { ["Estado_Usuario"] = 1 },
-            Columns = ["id_Remit_Dest_Int AS Id", "Nombre_Remitente AS Name", "IDENTIFICACION AS Identification", "Cargo_Remite AS Position", "Areas_Dep_Radicacion_id_Areas_Dep AS AreaId"],
-            RawConditions = ["AND (Nombre_Remitente LIKE @SearchText OR IDENTIFICACION LIKE @SearchText OR Login_Usuario LIKE @SearchText)"],
-            RawParameters = new Dictionary<string, object> { ["SearchText"] = $"%{text.Trim()}%" },
-            OrderByFields = [new OrderByField { Column = "Nombre_Remitente", Direction = "ASC" }]
-        });
-        if (!result.Success) throw new InvalidOperationException("RESPONSABLE_CATALOG_FAILED");
-        var source = result.Data.ToList();
-        var areaIds = source.Select(x => x.AreaId).Where(x => x > 0).Distinct().Cast<object>().ToList();
-        var names = new Dictionary<int, string>();
-        if (areaIds.Count > 0)
-        {
-            var areaOptions = new QueryOptions
-            {
-                TableName = "areas_depart_radicacion", DefaultAlias = alias,
-                Columns = ["Codigo_Area AS Id", "Nombre_Area AS Name"],
-                MultiValueFilters = new Dictionary<string, List<object>> { ["Codigo_Area"] = areaIds }
-            };
-            var areas = await engine.GetAllAsync<AreaNameRow>(areaOptions);
-            if (!areas.Success) throw new InvalidOperationException("RESPONSABLE_AREA_CATALOG_FAILED");
-            names = areas.Data.GroupBy(x => x.Id).ToDictionary(x => x.Key, x => x.First().Name ?? string.Empty);
-        }
-        return source.Select(x => new ResponsableGestionRow
-        {
-            Id = x.Id, Name = x.Name, Identification = x.Identification, Position = x.Position,
-            Area = names.GetValueOrDefault(x.AreaId)
-        }).ToList();
-    }
-}
-
 public sealed class ExpedienteTypeRow { public int Id { get; init; } public string? Name { get; init; } public int State { get; init; } public int RequiresConservationUnit { get; init; } }
 public sealed class DocumentUnitTypeRow { public int Id { get; init; } public string? Name { get; init; } }
 public sealed class ConservationUnitTypeRow { public int Id { get; init; } public string? Name { get; init; } public string? Description { get; init; } public int ActiveForExpediente { get; init; } }
@@ -161,6 +119,3 @@ public sealed class FondoRow { public int Id { get; init; } public string? Name 
 public sealed class ArchiveCycleRow { public int Id { get; init; } public string? Name { get; init; } public int State { get; init; } }
 public sealed class OrganigramaRow { public int Id { get; init; } public string? Name { get; init; } public int State { get; init; } }
 public sealed class OrganizationalAreaRow { public int Id { get; init; } public int OrganigramaId { get; init; } public string? Code { get; init; } public string? Name { get; init; } public int State { get; init; } }
-public sealed class ResponsableGestionRow { public int Id { get; init; } public string? Name { get; init; } public string? Identification { get; init; } public string? Position { get; init; } public string? Area { get; init; } }
-internal sealed class ResponsableSourceRow { public int Id { get; init; } public string? Name { get; init; } public string? Identification { get; init; } public string? Position { get; init; } public int AreaId { get; init; } }
-internal sealed class AreaNameRow { public int Id { get; init; } public string? Name { get; init; } }

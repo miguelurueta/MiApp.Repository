@@ -96,7 +96,6 @@ public sealed class ExpedienteWriteRepositoryMySqlTests : IAsyncLifetime
         FechaExtremaInicial: new DateTime(2026, 1, 1),
         FechaExtremaFinal: null,
         NumeroFolios: 1,
-        IdResponsable: null,
         IdUnidadConservacion: null,
         FechaRetencionGestion: null,
         FechaRetencionCentral: null,
@@ -105,8 +104,7 @@ public sealed class ExpedienteWriteRepositoryMySqlTests : IAsyncLifetime
         ResponsibleIdentification: "123456",
         Lookup: new ExpedienteCreateLookup(
             "Tipo", 0, "Unidad documental", null, "Organigrama", "Área", null,
-            "Ciclo", "Serie", null, "Responsable histórico", "123456", 1,
-            "ruta", "Autor", "Entidad"));
+            "Ciclo", "Serie", null, 1, "ruta", "Autor", "Entidad"));
 
     private async Task ResetSchemaAsync()
     {
