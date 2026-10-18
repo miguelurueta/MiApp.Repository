@@ -142,7 +142,9 @@ public sealed class WorkflowVirtualDestinationRepository(
             var responsible = await OneAsync<WorkflowVirtualManagementUserRow>(RadicacionOptions(
                 radicacionAlias,
                 registry.Value.TemplateName,
-                "Remit_Dest_Interno_id_Remit_Dest_Int AS ManagementUserId",
+                // Production templates preserve the historical physical mapping:
+                // the internal responsible is stored in Destinatario_Externo_id_Dest_Ext.
+                "Destinatario_Externo_id_Dest_Ext AS ManagementUserId",
                 "Consecutivo_Rad",
                 radicado.Value.Radicado), cancellationToken).ConfigureAwait(false);
             if (!responsible.IsReady) return responsible.ToDestination();
