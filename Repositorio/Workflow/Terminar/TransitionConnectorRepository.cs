@@ -8,6 +8,7 @@ public interface ITransitionConnectorRepository
     Task<IReadOnlyList<RouteTransitionConnectorRecord>> GetRouteConnectorsAsync(
         int routeId,
         int sourceActivityId,
+        int workflowGroupId,
         string? workflowAlias,
         CancellationToken cancellationToken);
 
@@ -31,10 +32,11 @@ public sealed class TransitionConnectorRepository(
     public async Task<IReadOnlyList<RouteTransitionConnectorRecord>> GetRouteConnectorsAsync(
         int routeId,
         int sourceActivityId,
+        int workflowGroupId,
         string? workflowAlias,
         CancellationToken cancellationToken)
     {
-        if (routeId <= 0 || sourceActivityId <= 0)
+        if (routeId <= 0 || sourceActivityId <= 0 || workflowGroupId <= 0)
         {
             return [];
         }
@@ -42,12 +44,26 @@ public sealed class TransitionConnectorRepository(
         var result = await QueryAsync<RouteTransitionConnectorRecord>(new QueryOptions
         {
             DefaultAlias = workflowAlias ?? string.Empty,
-            TableName = dialect.WorkflowCrudTable("actividades_disponibles_envio"),
-            Columns = RouteColumns,
-            Filters = new()
+            TableName = $"{dialect.WorkflowCrudTable("actividades_disponibles_envio")} conector",
+            RawSelect = string.Join(", ", RouteColumns.Select(x => $"conector.{x}")) + ", destino.NOMBRE_ACTIVIDAD AS DestinationActivityName",
+            Joins =
+            [
+                $"INNER JOIN {dialect.WorkflowCrudTable("grupos_workflow")} origen ON origen.ID_ACTIVIDAD = conector.Listado_Actividades_Workflow_Id_Actividad",
+                $"INNER JOIN {dialect.WorkflowCrudTable("listado_actividades_workflow")} destino ON destino.ID_ACTIVIDAD = conector.Id_Actividad_Siguiente"
+            ],
+            RawConditions =
+            [
+                "AND conector.id_Ruta = @RouteId",
+                "AND conector.Listado_Actividades_Workflow_Id_Actividad = @SourceActivityId",
+                "AND origen.ID_GRUPO = @WorkflowGroupId",
+                "AND origen.ID_ACTIVIDAD = @SourceActivityId",
+                "AND destino.RUTAS_WORKFLOW_ID_RUTA = @RouteId"
+            ],
+            RawParameters = new()
             {
-                ["id_Ruta"] = routeId,
-                ["Listado_Actividades_Workflow_Id_Actividad"] = sourceActivityId
+                ["RouteId"] = routeId,
+                ["SourceActivityId"] = sourceActivityId,
+                ["WorkflowGroupId"] = workflowGroupId
             }
         }, cancellationToken).ConfigureAwait(false);
         return result;
@@ -68,15 +84,25 @@ public sealed class TransitionConnectorRepository(
         return await QueryAsync<FlowTransitionConnectorRecord>(new QueryOptions
         {
             DefaultAlias = workflowAlias ?? string.Empty,
-            TableName = dialect.WorkflowCrudTable("wf_registro_conectores_actividades_envio_flujo_trabajo"),
-            Columns = FlowColumns,
-            Filters = new()
+            TableName = $"{dialect.WorkflowCrudTable("wf_registro_conectores_actividades_envio_flujo_trabajo")} conector",
+            RawSelect = string.Join(", ", FlowColumns.Select(x => $"conector.{x}")) + ", actividad.NOMBRE_ACTIVIDAD AS DestinationActivityName",
+            Joins =
+            [
+                $"INNER JOIN {dialect.WorkflowCrudTable("wf_registro_actividaes_flujos_trabajo")} destino ON destino.ID_REGISTRO_ACTIVIDAD_FLUJO_TRABAJO = conector.IDENT_ACTIVIDAD_FLUJO_TRAB_DESTINO AND destino.wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO = conector.wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO AND destino.listado_actividades_workflow_Id_Actividad = conector.ID_ACTIVIDAD_DESTINO",
+                $"INNER JOIN {dialect.WorkflowCrudTable("listado_actividades_workflow")} actividad ON actividad.ID_ACTIVIDAD = destino.listado_actividades_workflow_Id_Actividad"
+            ],
+            RawConditions =
+            [
+                "AND conector.wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO = @WorkflowId",
+                "AND conector.IDENT_ACTIVIDAD_FLUJO_TRAB_FUENTE = @SourceFlowActivityId",
+                "AND (conector.ID_USUARIO_WORKFLOW_FUENTE IS NULL OR conector.ID_USUARIO_WORKFLOW_FUENTE = 0 OR conector.ID_USUARIO_WORKFLOW_FUENTE = @WorkflowUserId)"
+            ],
+            RawParameters = new()
             {
-                ["wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO"] = workflowId,
-                ["IDENT_ACTIVIDAD_FLUJO_TRAB_FUENTE"] = sourceFlowActivityId
-            },
-            RawConditions = ["AND (ID_USUARIO_WORKFLOW_FUENTE IS NULL OR ID_USUARIO_WORKFLOW_FUENTE = @WorkflowUserId)"],
-            RawParameters = new() { ["WorkflowUserId"] = workflowUserId }
+                ["WorkflowId"] = workflowId,
+                ["SourceFlowActivityId"] = sourceFlowActivityId,
+                ["WorkflowUserId"] = workflowUserId
+            }
         }, cancellationToken).ConfigureAwait(false);
     }
 
