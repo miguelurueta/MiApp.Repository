@@ -63,11 +63,11 @@ public sealed class ExpedienteRepository : IExpedienteRepository
         {
             TableName = "expediente_archivo", DefaultAlias = defaultAlias, Limit = 1,
             Filters = new Dictionary<string, object> { ["ID_EXPEDIENTE"] = idExpediente },
-            Columns = ["ID_EXPEDIENTE AS IdExpediente", "CODIGO_UNICO AS CodigoUnico", "ASUNTO_EXPEDIENTE AS NombreExpediente", "ALEAS_EXPEDIENTE AS AliasExpediente", "ESTADO_EXPEDIENTE AS EstadoExpediente", "TIPO_EXPEDIENTE AS IdTipoExpediente", "id_instrumento AS IdInstrumento", "CODIGO_AREA_TRD AS IdArea", "CODIGO_SERIE_TRD AS IdSerie", "CODIGO_SUB_SERIE_TRD AS IdSubSerie", "NOMBRE_RESPONSABLE_EXPEDIENTE AS NombreResponsable", "IDENFICACION_RESPONSABLE_EXPEDIENTE AS IdentificacionResponsable"]
+            Columns = ["ID_EXPEDIENTE AS IdExpediente", "CODIGO_UNICO AS CodigoUnico", "CODIGO_UNICO AS NombreExpediente", "TEMA_EXPEDIENTE AS TemaExpediente", "ASUNTO_EXPEDIENTE AS AsuntoExpediente", "OBSERVACION_EXPEDIENTE AS ObservacionExpediente", "NOMBRE_PERSONA_EXPEDIENTE AS NombreSolicitante", "IDENTIFICACION_PERSONA_EXPEDIENTE AS IdentificacionSolicitante", "NUMERO_DIGITALIZADO_CONTENIDO AS PaginasDigitalizadas", "NUMERO_ELECTRONICO_CONTENIDO AS DocumentosElectronicos", "ALEAS_EXPEDIENTE AS AliasExpediente", "ESTADO_EXPEDIENTE AS EstadoExpediente", "TIPO_EXPEDIENTE AS IdTipoExpediente", "id_instrumento AS IdInstrumento", "CODIGO_AREA_TRD AS IdArea", "CODIGO_SERIE_TRD AS IdSerie", "CODIGO_SUB_SERIE_TRD AS IdSubSerie", "NOMBRE_RESPONSABLE_EXPEDIENTE AS NombreResponsable", "IDENFICACION_RESPONSABLE_EXPEDIENTE AS IdentificacionResponsable"]
         });
         if (!result.Success) throw new InvalidOperationException("EXPEDIENTE_REPOSITORY_FAILED");
         var row = result.Data.FirstOrDefault();
-        return row is null ? null : new ExpedienteDetalleDto { IdExpediente = row.IdExpediente, CodigoUnico = row.CodigoUnico ?? string.Empty, NombreExpediente = row.NombreExpediente, AliasExpediente = row.AliasExpediente, EstadoExpediente = row.EstadoExpediente, IdTipoExpediente = row.IdTipoExpediente, IdInstrumento = row.IdInstrumento, IdArea = row.IdArea, IdSerie = row.IdSerie, IdSubSerie = row.IdSubSerie, NombreResponsable = row.NombreResponsable, IdentificacionResponsable = row.IdentificacionResponsable };
+        return row is null ? null : new ExpedienteDetalleDto { IdExpediente = row.IdExpediente, CodigoUnico = row.CodigoUnico ?? string.Empty, NombreExpediente = row.NombreExpediente, TemaExpediente = row.TemaExpediente, AsuntoExpediente = row.AsuntoExpediente, ObservacionExpediente = row.ObservacionExpediente, NombreSolicitante = row.NombreSolicitante, IdentificacionSolicitante = row.IdentificacionSolicitante, PaginasDigitalizadas = row.PaginasDigitalizadas, DocumentosElectronicos = row.DocumentosElectronicos, AliasExpediente = row.AliasExpediente, EstadoExpediente = row.EstadoExpediente, IdTipoExpediente = row.IdTipoExpediente, IdInstrumento = row.IdInstrumento, IdArea = row.IdArea, IdSerie = row.IdSerie, IdSubSerie = row.IdSubSerie, NombreResponsable = row.NombreResponsable, IdentificacionResponsable = row.IdentificacionResponsable };
     }
 
     public async Task<ExpedienteAutocompleteQueryResult> AutocompleteAsync(
@@ -80,7 +80,7 @@ public sealed class ExpedienteRepository : IExpedienteRepository
 
         var (column, responsible) = campo switch
         {
-            ExpedienteAutocompleteCampo.NombreExpediente => ("TEMA_EXPEDIENTE", false),
+            ExpedienteAutocompleteCampo.NombreExpediente => ("CODIGO_UNICO", false),
             ExpedienteAutocompleteCampo.AliasExpediente => ("ALEAS_EXPEDIENTE", false),
             ExpedienteAutocompleteCampo.NombreResponsable => ("NOMBRE_RESPONSABLE_EXPEDIENTE", true),
             ExpedienteAutocompleteCampo.IdentificacionResponsable => ("IDENFICACION_RESPONSABLE_EXPEDIENTE", true),
@@ -164,6 +164,6 @@ public sealed class ExpedienteRepository : IExpedienteRepository
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private sealed class ExpedienteSearchRow { public int IdExpediente { get; set; } public string? CodigoUnico { get; set; } public string? AliasExpediente { get; set; } public int EstadoExpediente { get; set; } public string? NombreResponsable { get; set; } public string? IdentificacionResponsable { get; set; } }
-    private sealed class ExpedienteDetailRow { public int IdExpediente { get; set; } public string? CodigoUnico { get; set; } public string? NombreExpediente { get; set; } public string? AliasExpediente { get; set; } public int EstadoExpediente { get; set; } public int? IdTipoExpediente { get; set; } public int? IdInstrumento { get; set; } public int? IdArea { get; set; } public int? IdSerie { get; set; } public int? IdSubSerie { get; set; } public string? NombreResponsable { get; set; } public string? IdentificacionResponsable { get; set; } }
+    private sealed class ExpedienteDetailRow { public string? TemaExpediente { get; set; } public string? AsuntoExpediente { get; set; } public string? ObservacionExpediente { get; set; } public string? NombreSolicitante { get; set; } public string? IdentificacionSolicitante { get; set; } public int PaginasDigitalizadas { get; set; } public int DocumentosElectronicos { get; set; } public int IdExpediente { get; set; } public string? CodigoUnico { get; set; } public string? NombreExpediente { get; set; } public string? AliasExpediente { get; set; } public int EstadoExpediente { get; set; } public int? IdTipoExpediente { get; set; } public int? IdInstrumento { get; set; } public int? IdArea { get; set; } public int? IdSerie { get; set; } public int? IdSubSerie { get; set; } public string? NombreResponsable { get; set; } public string? IdentificacionResponsable { get; set; } }
     private sealed class ExpedienteAutocompleteRow { public string? Valor { get; set; } public string? NombreResponsable { get; set; } public string? IdentificacionResponsable { get; set; } }
 }
