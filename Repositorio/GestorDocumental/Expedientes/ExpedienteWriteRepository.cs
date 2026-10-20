@@ -203,7 +203,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                     ["Series_Documentales_Id_Series"] = idSerie,
                     ["Ra_registro_instrumento_archivistico_id_instrumento"] = idInstrumento,
                     ["Estado_SubSerie"] = 1,
-                    ["Estado_Publico_Sub_Serie"] = 1 }, ["NOMBRE_SUB_SERIE AS Name"]);
+                    ["Estado_Publico_Sub_Serie"] = 1 }, ["Nombre_Subserie AS Name"]);
             if (subseries is null) return null;
         }
         var unit = idUnidadConservacion is > 0
