@@ -14,6 +14,8 @@ public interface IWorkflowPreviewIdentityRepository
 
 public interface IWorkflowTaskPreviewRepository
 {
+    Task<IReadOnlyList<WorkflowFlowActivityRow>> FindFlowActivityAsync(
+        int flowActivityId, string workflowAlias, CancellationToken cancellationToken);
     Task<IReadOnlyList<WorkflowPreviewTaskRow>> FindSelectedActiveAsync(
         long taskId,
         string workflowAlias,
@@ -75,6 +77,20 @@ public sealed partial class WorkflowTaskPreviewRepository(
     IDapperCrudEngine crud,
     IWorkflowDatabaseDialect dialect) : IWorkflowTaskPreviewRepository
 {
+    public Task<IReadOnlyList<WorkflowFlowActivityRow>> FindFlowActivityAsync(
+        int flowActivityId, string workflowAlias, CancellationToken cancellationToken)
+    {
+        if (flowActivityId <= 0) throw new ArgumentOutOfRangeException(nameof(flowActivityId));
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
+        return WorkflowPreviewQuery.ReadAsync<WorkflowFlowActivityRow>(crud, new QueryOptions
+        {
+            DefaultAlias = workflowAlias,
+            TableName = dialect.WorkflowCrudTable("wf_registro_actividaes_flujos_trabajo"),
+            RawSelect = "ID_REGISTRO_ACTIVIDAD_FLUJO_TRABAJO AS FlowActivityId, wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO AS FlowId, listado_actividades_workflow_Id_Actividad AS ActivityId",
+            Filters = new() { ["ID_REGISTRO_ACTIVIDAD_FLUJO_TRABAJO"] = flowActivityId },
+            Limit = 2
+        }, cancellationToken);
+    }
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
     private static partial Regex SafeIdentifier();
 
@@ -86,7 +102,8 @@ public sealed partial class WorkflowTaskPreviewRepository(
         if (taskId <= 0) throw new ArgumentOutOfRangeException(nameof(taskId));
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
 
-        return FindActiveCoreAsync(taskId, workflowAlias, requireSelection: true, cancellationToken);
+        return WorkflowPreviewQuery.ReadAsync<WorkflowPreviewTaskRow>(crud,
+            WorkflowSelectedTaskQuery.Create(taskId, workflowAlias, dialect), cancellationToken);
     }
 
     public Task<IReadOnlyList<WorkflowPreviewTaskRow>> FindActiveAsync(
@@ -157,81 +174,41 @@ public sealed class WorkflowConnectorPreviewRepository(
     IDapperCrudEngine crud,
     IWorkflowDatabaseDialect dialect) : IWorkflowConnectorPreviewRepository
 {
-    public Task<IReadOnlyList<WorkflowPreviewRouteConnectorRow>> FindRouteAsync(
-        int routeId,
-        int sourceActivityId,
-        int workflowGroupId,
-        string workflowAlias,
-        CancellationToken cancellationToken)
-    {
-        if (routeId <= 0 || sourceActivityId <= 0 || workflowGroupId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(routeId));
-        ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
+    private readonly ITransitionConnectorRepository repository = new TransitionConnectorRepository(crud, dialect);
 
-        return WorkflowPreviewQuery.ReadAsync<WorkflowPreviewRouteConnectorRow>(crud, new QueryOptions
+    public async Task<IReadOnlyList<WorkflowPreviewRouteConnectorRow>> FindRouteAsync(
+        int routeId, int sourceActivityId, int workflowGroupId, string workflowAlias, CancellationToken cancellationToken)
+    {
+        var rows = await repository.GetRouteConnectorsAsync(routeId, sourceActivityId, workflowGroupId, workflowAlias, cancellationToken);
+        return rows.Select(row => new WorkflowPreviewRouteConnectorRow
         {
-            DefaultAlias = workflowAlias,
-            TableName = $"{dialect.WorkflowCrudTable("grupos_workflow")} origen",
-            RawSelect = "conector.id_actividades_disponibles_envio AS ConnectorId, destino.ID_ACTIVIDAD AS DestinationActivityId, destino.NOMBRE_ACTIVIDAD AS DestinationActivityName, conector.Estado_evia_correo AS SendsEmail, conector.Estado_soicita_autorizacion AS RequiresAuthorization, conector.Estado_soicita_autorizacion_firma_digital AS RequiresDigitalSignatureAuthorization, conector.Estado_copia_estructura AS CopiesStructure, conector.Estado_asigna_expediente AS AssignsCaseFile, conector.estado_firma_digital AS RequiresDigitalSignature, conector.estado_valida_balanceo AS ValidatesBalancing",
-            Joins =
-            [
-                $"INNER JOIN {dialect.WorkflowCrudTable("actividades_disponibles_envio")} conector ON conector.Listado_Actividades_Workflow_Id_Actividad = origen.ID_ACTIVIDAD",
-                $"INNER JOIN {dialect.WorkflowCrudTable("listado_actividades_workflow")} destino ON destino.ID_ACTIVIDAD = conector.Id_Actividad_Siguiente"
-            ],
-            RawConditions =
-            [
-                "AND origen.ID_GRUPO = @WorkflowGroupId",
-                "AND origen.ID_ACTIVIDAD = @SourceActivityId",
-                "AND conector.id_Ruta = @RouteId",
-                "AND destino.RUTAS_WORKFLOW_ID_RUTA = @RouteId"
-            ],
-            RawParameters = new()
-            {
-                ["WorkflowGroupId"] = workflowGroupId,
-                ["SourceActivityId"] = sourceActivityId,
-                ["RouteId"] = routeId
-            },
-            OrderByFields = [new OrderByField { Column = "ConnectorId", Direction = "ASC" }]
-        }, cancellationToken);
+            ConnectorId = row.id_actividades_disponibles_envio,
+            DestinationActivityId = checked((int)row.Id_Actividad_Siguiente),
+            DestinationActivityName = row.DestinationActivityName ?? string.Empty,
+            SendsEmail = row.Estado_evia_correo, RequiresAuthorization = row.Estado_soicita_autorizacion,
+            RequiresDigitalSignatureAuthorization = row.Estado_soicita_autorizacion_firma_digital,
+            CopiesStructure = row.Estado_copia_estructura, AssignsCaseFile = row.Estado_asigna_expediente,
+            RequiresDigitalSignature = row.estado_firma_digital, ValidatesBalancing = row.estado_valida_balanceo
+        }).ToArray();
     }
 
-    public Task<IReadOnlyList<WorkflowPreviewFlowConnectorRow>> FindFlowAsync(
-        int workflowId,
-        int sourceFlowActivityId,
-        int workflowUserId,
-        string workflowAlias,
-        CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<WorkflowPreviewFlowConnectorRow>> FindFlowAsync(
+        int workflowId, int sourceFlowActivityId, int workflowUserId, string workflowAlias, CancellationToken cancellationToken)
     {
-        if (workflowId <= 0 || sourceFlowActivityId <= 0 || workflowUserId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(workflowId));
-        ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
-
-        return WorkflowPreviewQuery.ReadAsync<WorkflowPreviewFlowConnectorRow>(crud, new QueryOptions
+        var rows = await repository.GetFlowConnectorsAsync(workflowId, sourceFlowActivityId, workflowUserId, workflowAlias, cancellationToken);
+        return rows.Select(row => new WorkflowPreviewFlowConnectorRow
         {
-            DefaultAlias = workflowAlias,
-            TableName = $"{dialect.WorkflowCrudTable("wf_registro_conectores_actividades_envio_flujo_trabajo")} conector",
-            RawSelect = "conector.ID_REGISTRO_ACTIVIDAD_ENVIO AS ConnectorId, destino.listado_actividades_workflow_id_Actividad AS DestinationActivityId, actividad.NOMBRE_ACTIVIDAD AS DestinationActivityName, conector.Estado_evia_correo AS SendsEmail, conector.Estado_soicita_autorizacion AS RequiresAuthorization, conector.Estado_soicita_autorizacion_firma_digital AS RequiresDigitalSignatureAuthorization, conector.Estado_copia_estructura AS CopiesStructure, conector.Estado_asigna_expediente AS AssignsCaseFile, conector.estado_firma_digital AS RequiresDigitalSignature, conector.estado_valida_balanceo AS ValidatesBalancing, conector.Estado_copia_estructura_total AS CopiesCompleteStructure",
-            Joins =
-            [
-                $"INNER JOIN {dialect.WorkflowCrudTable("wf_registro_actividaes_flujos_trabajo")} destino ON destino.ID_REGISTRO_ACTIVIDAD_FLUJO_TRABAJO = conector.IDENT_ACTIVIDAD_FLUJO_TRAB_DESTINO AND destino.wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO = conector.wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO",
-                $"INNER JOIN {dialect.WorkflowCrudTable("listado_actividades_workflow")} actividad ON actividad.ID_ACTIVIDAD = destino.listado_actividades_workflow_id_Actividad"
-            ],
-            RawConditions =
-            [
-                "AND conector.wf_flujos_trabajo_ID_WF_FLUJOS_TRABAJO = @WorkflowId",
-                "AND conector.IDENT_ACTIVIDAD_FLUJO_TRAB_FUENTE = @SourceFlowActivityId",
-                "AND (conector.ID_USUARIO_WORKFLOW_FUENTE IS NULL OR conector.ID_USUARIO_WORKFLOW_FUENTE = 0 OR conector.ID_USUARIO_WORKFLOW_FUENTE = @WorkflowUserId)"
-            ],
-            RawParameters = new()
-            {
-                ["WorkflowId"] = workflowId,
-                ["SourceFlowActivityId"] = sourceFlowActivityId,
-                ["WorkflowUserId"] = workflowUserId
-            },
-            OrderByFields = [new OrderByField { Column = "ConnectorId", Direction = "ASC" }]
-        }, cancellationToken);
+            ConnectorId = row.ID_REGISTRO_ACTIVIDAD_ENVIO, DestinationActivityId = row.ID_ACTIVIDAD_DESTINO,
+            DestinationActivityName = row.DestinationActivityName ?? string.Empty,
+            SendsEmail = row.Estado_evia_correo, RequiresAuthorization = row.Estado_soicita_autorizacion,
+            RequiresDigitalSignatureAuthorization = row.Estado_soicita_autorizacion_firma_digital,
+            CopiesStructure = row.Estado_copia_estructura, AssignsCaseFile = row.Estado_asigna_expediente,
+            RequiresDigitalSignature = row.estado_firma_digital, ValidatesBalancing = row.estado_valida_balanceo,
+            CopiesCompleteStructure = row.Estado_copia_estructura_total
+        }).ToArray();
     }
 }
+
 
 internal static class WorkflowPreviewQuery
 {

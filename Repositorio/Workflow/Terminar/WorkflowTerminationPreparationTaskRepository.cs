@@ -39,6 +39,7 @@ public sealed record WorkflowTerminationPreparationTask
     public long StateId { get; set; }
     public long TaskId { get; set; }
     public int RouteId { get; set; }
+    public string? RouteName { get; set; }
     public int ActivityId { get; set; }
     public int? WorkflowUserId { get; set; }
     public int FlowId { get; set; }
@@ -70,7 +71,8 @@ public sealed class WorkflowTerminationPreparationTaskRepository(
 {
     public async Task<IReadOnlyList<WorkflowTerminationPreparationTask>> FindSelectedActiveAsync(
         long taskId, string workflowAlias, CancellationToken cancellationToken)
-        => await FindActiveCoreAsync(taskId, workflowAlias, requireSelection: true, cancellationToken)
+        => await WorkflowPreviewQuery.ReadAsync<WorkflowTerminationPreparationTask>(crud,
+            WorkflowSelectedTaskQuery.Create(taskId, workflowAlias, dialect), cancellationToken)
             .ConfigureAwait(false);
 
     public async Task<IReadOnlyList<WorkflowTerminationPreparationTask>> FindActiveAsync(
