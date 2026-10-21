@@ -286,6 +286,7 @@ namespace MiApp.Repository.DataAccess
                 result.ErrorCode = 500;
                 result.ErrorMessage = "GetAllAsync " + ex.Message;
                 result.Message = "GetAllAsync " + ex.Message;
+                result.Cause = ex;
                 return result;
             }
             finally
@@ -482,6 +483,7 @@ namespace MiApp.Repository.DataAccess
                 result.ErrorCode = 500;
                 result.ErrorMessage = "GetAllBeginTransAsync " + ex.Message;
                 result.Message = "GetAllBeginTransAsync " + ex.Message;
+                result.Cause = ex;
                 return result;
             }
         }

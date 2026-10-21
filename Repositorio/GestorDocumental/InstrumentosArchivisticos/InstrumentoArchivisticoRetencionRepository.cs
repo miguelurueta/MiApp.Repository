@@ -26,7 +26,7 @@ public sealed class InstrumentoArchivisticoRetencionRepository : IInstrumentoArc
             ]
         });
 
-        EnsureSuccess(result.Success);
+        EnsureSuccess(result);
         return result.Data.FirstOrDefault();
     }
 
@@ -53,7 +53,7 @@ public sealed class InstrumentoArchivisticoRetencionRepository : IInstrumentoArc
             ]
         });
 
-        EnsureSuccess(result.Success);
+        EnsureSuccess(result);
         return result.Data.FirstOrDefault();
     }
 
@@ -81,13 +81,14 @@ public sealed class InstrumentoArchivisticoRetencionRepository : IInstrumentoArc
             ]
         });
 
-        EnsureSuccess(result.Success);
+        EnsureSuccess(result);
         return result.Data.FirstOrDefault();
     }
 
-    private static void EnsureSuccess(bool success)
+    private static void EnsureSuccess<T>(QueryResult<T> result)
     {
-        if (!success)
-            throw new InvalidOperationException("INSTRUMENTO_RETENCION_REPOSITORY_FAILED");
+        if (!result.Success)
+            throw new InvalidOperationException("INSTRUMENTO_RETENCION_REPOSITORY_FAILED", result.Cause ??
+                (string.IsNullOrWhiteSpace(result.ErrorMessage) ? null : new InvalidOperationException(result.ErrorMessage)));
     }
 }
