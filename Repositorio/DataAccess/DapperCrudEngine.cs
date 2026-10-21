@@ -189,6 +189,7 @@ namespace MiApp.Repository.DataAccess
 
         private static void SetFailure<T>(QueryResult<T> result, Exception exception)
         {
+            result.Cause = exception; // Internal only; preserve the provider cause for typed command handling.
             result.Data = Enumerable.Empty<T>(); result.TotalRecords = 0; result.Success = false;
             result.ErrorCode = 500; result.ErrorKind = Classify(exception);
             result.Message = result.ErrorMessage = "La operación transaccional no pudo completarse.";
@@ -1820,6 +1821,7 @@ namespace MiApp.Repository.DataAccess
 
     public class QueryResult<T>
     {
+        internal Exception? Cause { get; set; }
         public IEnumerable<T> Data { get; set; } = Enumerable.Empty<T>();
         public int ErrorCode { get; set; }
         public string ErrorMessage { get; set; } = string.Empty;
