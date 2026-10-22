@@ -148,17 +148,10 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
         int? idOrganigrama = null;
         if (row.IdArea is > 0)
         {
-            var organizations = await _engine.GetAllAsync<OrganizationIdRow>(new QueryOptions
-            {
-                TableName = "areas_depart_radicacion",
-                DefaultAlias = alias,
-                Filters = new() { ["Codigo_Area"] = row.IdArea.Value },
-                Columns = ["Registro_Organigrama_Id_Organigrama AS IdOrganigrama"],
-                Limit = 2
-            });
+            var organizations = await _engine.GetAllAsync<ExpedienteOrganizationReadRow>(
+                ExpedienteOrganizationReadSupport.Query(row.IdArea.Value, alias));
             if (!organizations.Success) throw new InvalidOperationException("EXPEDIENTE_ORGANIZATION_READ_FAILED");
-            var ids = organizations.Data.Select(x => x.IdOrganigrama).Where(x => x > 0).Distinct().ToList();
-            if (ids.Count == 1) idOrganigrama = ids[0];
+            idOrganigrama = ExpedienteOrganizationReadSupport.Resolve(organizations.Data);
         }
         return new ExpedienteEditRecord(
             row.IdExpediente, row.CodigoUnico ?? string.Empty, row.NombreExpediente,
@@ -526,7 +519,6 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
 
     private sealed class NameLookup { public string? Name { get; init; } }
     private sealed class ExpedienteTypeLookup { public string? Name { get; init; } public int RequiresUnit { get; init; } }
-    private sealed class OrganizationIdRow { public int IdOrganigrama { get; init; } }
     private sealed class InstrumentLookup { public int Id { get; init; } public int Type { get; init; } }
     private sealed class PersonLookup { public string? Name { get; init; } public string? Identification { get; init; } }
     private sealed class RouteLookup { public int Disk { get; init; } public string? Path { get; init; } }

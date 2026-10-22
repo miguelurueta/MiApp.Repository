@@ -59,15 +59,100 @@ public sealed class ExpedienteRepository : IExpedienteRepository
 
     public async Task<ExpedienteDetalleDto?> GetByIdAsync(int idExpediente, string defaultAlias)
     {
-        var result = await _engine.GetAllAsync<ExpedienteDetailRow>(new QueryOptions
+        var operation = "read-expediente";
+        try
         {
-            TableName = "expediente_archivo", DefaultAlias = defaultAlias, Limit = 1,
-            Filters = new Dictionary<string, object> { ["ID_EXPEDIENTE"] = idExpediente },
-            Columns = ["ID_EXPEDIENTE AS IdExpediente", "CODIGO_UNICO AS CodigoUnico", "CODIGO_UNICO AS NombreExpediente", "TEMA_EXPEDIENTE AS TemaExpediente", "ASUNTO_EXPEDIENTE AS AsuntoExpediente", "OBSERVACION_EXPEDIENTE AS ObservacionExpediente", "NOMBRE_PERSONA_EXPEDIENTE AS NombreSolicitante", "IDENTIFICACION_PERSONA_EXPEDIENTE AS IdentificacionSolicitante", "NUMERO_DIGITALIZADO_CONTENIDO AS PaginasDigitalizadas", "NUMERO_ELECTRONICO_CONTENIDO AS DocumentosElectronicos", "ALEAS_EXPEDIENTE AS AliasExpediente", "ESTADO_EXPEDIENTE AS EstadoExpediente", "TIPO_EXPEDIENTE AS IdTipoExpediente", "id_instrumento AS IdInstrumento", "CODIGO_AREA_TRD AS IdArea", "CODIGO_SERIE_TRD AS IdSerie", "CODIGO_SUB_SERIE_TRD AS IdSubSerie", "NOMBRE_RESPONSABLE_EXPEDIENTE AS NombreResponsable", "IDENFICACION_RESPONSABLE_EXPEDIENTE AS IdentificacionResponsable"]
-        });
-        if (!result.Success) throw new InvalidOperationException("EXPEDIENTE_REPOSITORY_FAILED");
-        var row = result.Data.FirstOrDefault();
-        return row is null ? null : new ExpedienteDetalleDto { IdExpediente = row.IdExpediente, CodigoUnico = row.CodigoUnico ?? string.Empty, NombreExpediente = row.NombreExpediente, TemaExpediente = row.TemaExpediente, AsuntoExpediente = row.AsuntoExpediente, ObservacionExpediente = row.ObservacionExpediente, NombreSolicitante = row.NombreSolicitante, IdentificacionSolicitante = row.IdentificacionSolicitante, PaginasDigitalizadas = row.PaginasDigitalizadas, DocumentosElectronicos = row.DocumentosElectronicos, AliasExpediente = row.AliasExpediente, EstadoExpediente = row.EstadoExpediente, IdTipoExpediente = row.IdTipoExpediente, IdInstrumento = row.IdInstrumento, IdArea = row.IdArea, IdSerie = row.IdSerie, IdSubSerie = row.IdSubSerie, NombreResponsable = row.NombreResponsable, IdentificacionResponsable = row.IdentificacionResponsable };
+            var result = await _engine.GetAllAsync<ExpedienteDetailRow>(new QueryOptions
+            {
+                TableName = "expediente_archivo",
+                DefaultAlias = defaultAlias,
+                Limit = 1,
+                Filters = new() { ["ID_EXPEDIENTE"] = idExpediente },
+                Columns =
+                [
+                    "TEMA_EXPEDIENTE AS TemaExpediente",
+                    "ASUNTO_EXPEDIENTE AS AsuntoExpediente",
+                    "OBSERVACION_EXPEDIENTE AS ObservacionExpediente",
+                    "NOMBRE_PERSONA_EXPEDIENTE AS NombreSolicitante",
+                    "IDENTIFICACION_PERSONA_EXPEDIENTE AS IdentificacionSolicitante",
+                    "NUMERO_DIGITALIZADO_CONTENIDO AS PaginasDigitalizadas",
+                    "NUMERO_ELECTRONICO_CONTENIDO AS DocumentosElectronicos",
+                    "ID_EXPEDIENTE AS IdExpediente",
+                    "CODIGO_UNICO AS CodigoUnico",
+                    "CODIGO_UNICO AS NombreExpediente",
+                    "ALEAS_EXPEDIENTE AS AliasExpediente",
+                    "ESTADO_EXPEDIENTE AS EstadoExpediente",
+                    "Estado_Publico_Sub_Expediente AS EstadoPublico",
+                    "RA_TIP_EXPE_ID_TIPO_EXPEDIENTE AS IdTipoExpediente",
+                    "ID_TIPO_UNIDAD_DOCUMENTAL AS IdTipoUnidadDocumental",
+                    "id_instrumento AS IdInstrumento",
+                    "Id_tipos_ciclo_archivo AS IdCiclo",
+                    "ID_FONDO AS IdFondo",
+                    "CODIGO_AREA_TRD AS IdArea",
+                    "CODIGO_SERIE_TRD AS IdSerie",
+                    "CODIGO_SUB_SERIE_TRD AS IdSubSerie",
+                    "FECHA_EXTREMA_INICIAL AS FechaExtremaInicial",
+                    "FECHA_EXTREMA_FINAL AS FechaExtremaFinal",
+                    "NUMERO_FOLIOS_CONTENIDOS AS NumeroFolios",
+                    "NOMBRE_RESPONSABLE_EXPEDIENTE AS NombreResponsable",
+                    "IDENFICACION_RESPONSABLE_EXPEDIENTE AS IdentificacionResponsable",
+                    "TIPO_UNIDAD_ID_TIPO AS IdUnidadConservacion",
+                    "fecha_ret_gestion AS FechaRetencionGestion",
+                    "fecha_ret_central AS FechaRetencionCentral",
+                    "fecha_registro AS FechaRegistro"
+                ]
+            });
+            if (!result.Success) throw ExpedienteDetailReadException.FromResult(operation, result);
+            var row = result.Data.FirstOrDefault();
+            if (row is null) return null;
+
+            int? idOrganigrama = null;
+            if (row.IdArea is > 0)
+            {
+                operation = "resolve-organization";
+                var organizations = await _engine.GetAllAsync<ExpedienteOrganizationReadRow>(
+                    ExpedienteOrganizationReadSupport.Query(row.IdArea.Value, defaultAlias));
+                if (!organizations.Success) throw ExpedienteDetailReadException.FromResult(operation, organizations);
+                idOrganigrama = ExpedienteOrganizationReadSupport.Resolve(organizations.Data);
+            }
+            operation = "map-detail";
+            return new ExpedienteDetalleDto
+            {
+                TemaExpediente = row.TemaExpediente,
+                AsuntoExpediente = row.AsuntoExpediente,
+                ObservacionExpediente = row.ObservacionExpediente,
+                NombreSolicitante = row.NombreSolicitante,
+                IdentificacionSolicitante = row.IdentificacionSolicitante,
+                PaginasDigitalizadas = row.PaginasDigitalizadas,
+                DocumentosElectronicos = row.DocumentosElectronicos,
+                IdExpediente = row.IdExpediente,
+                CodigoUnico = row.CodigoUnico ?? string.Empty,
+                NombreExpediente = row.NombreExpediente,
+                AliasExpediente = row.AliasExpediente,
+                EstadoExpediente = row.EstadoExpediente,
+                EstadoPublico = row.EstadoPublico ?? throw new InvalidOperationException("EXPEDIENTE_DETAIL_PUBLIC_STATE_MISSING"),
+                IdTipoExpediente = row.IdTipoExpediente,
+                IdTipoUnidadDocumental = row.IdTipoUnidadDocumental,
+                IdInstrumento = row.IdInstrumento,
+                IdCiclo = row.IdCiclo,
+                IdFondo = row.IdFondo,
+                IdOrganigrama = idOrganigrama,
+                IdArea = row.IdArea,
+                IdSerie = row.IdSerie,
+                IdSubSerie = row.IdSubSerie,
+                FechaExtremaInicial = row.FechaExtremaInicial,
+                FechaExtremaFinal = row.FechaExtremaFinal,
+                NumeroFolios = row.NumeroFolios,
+                NombreResponsable = row.NombreResponsable,
+                IdentificacionResponsable = row.IdentificacionResponsable,
+                IdUnidadConservacion = row.IdUnidadConservacion,
+                FechaRetencionGestion = row.FechaRetencionGestion,
+                FechaRetencionCentral = row.FechaRetencionCentral,
+                RowVersion = row.FechaRegistro is { } date ? ExpedienteRowVersionTokenCodec.Encode(date) : null,
+            };
+        }
+        catch (ExpedienteDetailReadException) { throw; }
+        catch (Exception exception) { throw new ExpedienteDetailReadException(operation, exception); }
     }
 
     public async Task<ExpedienteAutocompleteQueryResult> AutocompleteAsync(
@@ -164,6 +249,38 @@ public sealed class ExpedienteRepository : IExpedienteRepository
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private sealed class ExpedienteSearchRow { public int IdExpediente { get; set; } public string? CodigoUnico { get; set; } public string? AliasExpediente { get; set; } public int EstadoExpediente { get; set; } public string? NombreResponsable { get; set; } public string? IdentificacionResponsable { get; set; } }
-    private sealed class ExpedienteDetailRow { public string? TemaExpediente { get; set; } public string? AsuntoExpediente { get; set; } public string? ObservacionExpediente { get; set; } public string? NombreSolicitante { get; set; } public string? IdentificacionSolicitante { get; set; } public int PaginasDigitalizadas { get; set; } public int DocumentosElectronicos { get; set; } public int IdExpediente { get; set; } public string? CodigoUnico { get; set; } public string? NombreExpediente { get; set; } public string? AliasExpediente { get; set; } public int EstadoExpediente { get; set; } public int? IdTipoExpediente { get; set; } public int? IdInstrumento { get; set; } public int? IdArea { get; set; } public int? IdSerie { get; set; } public int? IdSubSerie { get; set; } public string? NombreResponsable { get; set; } public string? IdentificacionResponsable { get; set; } }
+    private sealed class ExpedienteDetailRow
+    {
+        public string? TemaExpediente { get; set; }
+        public string? AsuntoExpediente { get; set; }
+        public string? ObservacionExpediente { get; set; }
+        public string? NombreSolicitante { get; set; }
+        public string? IdentificacionSolicitante { get; set; }
+        public int PaginasDigitalizadas { get; set; }
+        public int DocumentosElectronicos { get; set; }
+        public int IdExpediente { get; set; }
+        public string? CodigoUnico { get; set; }
+        public string? NombreExpediente { get; set; }
+        public string? AliasExpediente { get; set; }
+        public int EstadoExpediente { get; set; }
+        public int? EstadoPublico { get; set; }
+        public int? IdTipoExpediente { get; set; }
+        public int? IdTipoUnidadDocumental { get; set; }
+        public int? IdInstrumento { get; set; }
+        public int? IdCiclo { get; set; }
+        public int? IdFondo { get; set; }
+        public int? IdArea { get; set; }
+        public int? IdSerie { get; set; }
+        public int? IdSubSerie { get; set; }
+        public DateTime? FechaExtremaInicial { get; set; }
+        public DateTime? FechaExtremaFinal { get; set; }
+        public int? NumeroFolios { get; set; }
+        public string? NombreResponsable { get; set; }
+        public string? IdentificacionResponsable { get; set; }
+        public int? IdUnidadConservacion { get; set; }
+        public DateTime? FechaRetencionGestion { get; set; }
+        public DateTime? FechaRetencionCentral { get; set; }
+        public DateTime? FechaRegistro { get; set; }
+    }
     private sealed class ExpedienteAutocompleteRow { public string? Valor { get; set; } public string? NombreResponsable { get; set; } public string? IdentificacionResponsable { get; set; } }
 }
