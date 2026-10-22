@@ -258,10 +258,19 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
         if ((command.NombreExpediente?.Length ?? 0) > 70)
             throw new ArgumentException("EXPEDIENTE_NAME_INVALID", nameof(command));
         string? xmlPath = null;
-        using var connection = await _connections.GetOpenConnectionAsync(alias);
-        using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+        IDbConnection? connection = null;
+        IDbTransaction? transaction = null;
+        var operation = "open-connection";
+        var technicalCode = "EXPEDIENTE_CONNECTION_FAILED";
+        ExpedienteWriteException? failure = null;
         try
         {
+            connection = await _connections.GetOpenConnectionAsync(alias);
+            operation = "begin-transaction";
+            technicalCode = "EXPEDIENTE_TRANSACTION_BEGIN_FAILED";
+            transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+            operation = "read-sequence";
+            technicalCode = "EXPEDIENTE_SEQUENCE_UNAVAILABLE";
             var sequenceQuery = new QueryOptions
             {
                 TableName = "ra_consecutivo_expediente_archivo", DefaultAlias = alias,
@@ -270,7 +279,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
             };
             var sequenceResult = await _engine.GetAllBeginTransAsync<IntLookup>(sequenceQuery, connection, transaction, true);
             if (!sequenceResult.Success || sequenceResult.Data.FirstOrDefault() is not { } sequence)
-                throw new InvalidOperationException("EXPEDIENTE_SEQUENCE_UNAVAILABLE");
+                throw ResultFailure(operation, technicalCode, sequenceResult);
             var consecutive = checked(sequence.Value + 1);
             var year = DateTime.UtcNow.ToString("yy");
             var shortCode = $"{year}-{command.EmpresaId}-{command.UsuarioId}-{consecutive}";
@@ -308,12 +317,16 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                 ["fecha_registro"] = DateTime.UtcNow, ["GABINETE_PRODUCION"] = "PRODUCIONDOC",
                 ["estado_expediente_electronico"] = 2, ["ID_DISCO"] = command.Lookup.Disco
             });
+            operation = "insert-expediente";
+            technicalCode = "EXPEDIENTE_INSERT_FAILED";
             var inserted = await _transactional.InsertLongBeginTransV2Async(insert, connection, transaction, cancellationToken);
             if (!inserted.Success || inserted.Data.FirstOrDefault() is not > 0)
-                throw new InvalidOperationException("EXPEDIENTE_INSERT_FAILED");
+                throw ResultFailure(operation, technicalCode, inserted);
             var result = new ExpedienteWriteResult(checked((int)inserted.Data.First()), consecutive,
                 shortCode, uniqueCode, command.Lookup.Disco, command.Lookup.RutaBase);
 
+            operation = "update-sequence";
+            technicalCode = "EXPEDIENTE_SEQUENCE_UPDATE_FAILED";
             var sequenceUpdate = await _transactional.UpdateExactBeginTransV2Async(new QueryOptions
             {
                 TableName = "ra_consecutivo_expediente_archivo",
@@ -321,7 +334,7 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                 Filters = new() { ["CONSECUTIVO_EXPEDIENTE"] = sequence.Value }
             }, connection, transaction, cancellationToken);
             if (!sequenceUpdate.Success || sequenceUpdate.Data.FirstOrDefault() != true)
-                throw new InvalidOperationException("EXPEDIENTE_SEQUENCE_UPDATE_FAILED");
+                throw ResultFailure(operation, technicalCode, sequenceUpdate);
 
             var log = InsertOptions("ra_log_expediente", string.Empty, new()
             {
@@ -331,20 +344,48 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
                 ["HORA_REGISTRO"] = DateTime.UtcNow, ["MODULO_REGISTRO"] = "DOCUARCHI_API",
                 ["CAMPOS"] = "CREACION EXPEDIENTE"
             });
+            operation = "insert-audit";
+            technicalCode = "EXPEDIENTE_LOG_FAILED";
             var logged = await _transactional.InsertExactBeginTransV2Async(log, connection, transaction, cancellationToken);
             if (!logged.Success || logged.Data.FirstOrDefault() <= 0)
-                throw new InvalidOperationException("EXPEDIENTE_LOG_FAILED");
+                throw ResultFailure(operation, technicalCode, logged);
 
+            operation = "initialize-xml";
+            technicalCode = "EXPEDIENTE_XML_FAILED";
             xmlPath = await initializeXml(result, cancellationToken);
+            operation = "commit";
+            technicalCode = "EXPEDIENTE_COMMIT_FAILED";
             transaction.Commit();
             return result;
         }
-        catch
+        catch (Exception ex)
         {
-            try { transaction.Rollback(); } catch { }
+            failure = ex as ExpedienteWriteException ?? new ExpedienteWriteException(operation, technicalCode, ex);
+            if (transaction is not null)
+                try { transaction.Rollback(); } catch (Exception rollback) { failure.RollbackFailure = rollback; }
             if (!string.IsNullOrWhiteSpace(xmlPath))
-                try { await compensateXml(xmlPath, CancellationToken.None); } catch { }
-            throw;
+                try { await compensateXml(xmlPath, CancellationToken.None); }
+                catch (Exception compensation) { failure.CompensationFailure = compensation; }
+            if (ReferenceEquals(failure, ex)) throw;
+            throw failure;
+        }
+        finally
+        {
+            // Attempt both releases, preserving the principal failure and its stack.
+            var hadPrincipalFailure = failure is not null;
+            try { transaction?.Dispose(); }
+            catch (Exception cleanup)
+            {
+                if (failure is null) failure = new ExpedienteWriteException("release-resources", "EXPEDIENTE_RESOURCES_RELEASE_FAILED", cleanup);
+                else failure.RecordCleanupFailure(cleanup);
+            }
+            try { connection?.Dispose(); }
+            catch (Exception cleanup)
+            {
+                if (failure is null) failure = new ExpedienteWriteException("release-resources", "EXPEDIENTE_RESOURCES_RELEASE_FAILED", cleanup);
+                else failure.RecordCleanupFailure(cleanup);
+            }
+            if (!hadPrincipalFailure && failure is not null) throw failure;
         }
     }
 
@@ -445,14 +486,26 @@ public sealed class ExpedienteWriteRepository : IExpedienteWriteRepository
     private async Task<T?> OneAsync<T>(string table, string alias,
         Dictionary<string, object> filters, List<string> columns) where T : class
     {
-        var result = await _engine.GetAllAsync<T>(new QueryOptions
+        QueryResult<T> result;
+        try
+        {
+            result = await _engine.GetAllAsync<T>(new QueryOptions
         {
             TableName = table, DefaultAlias = alias, Filters = filters,
             Columns = columns, Limit = 1
         });
-        if (!result.Success) throw new InvalidOperationException("EXPEDIENTE_LOOKUP_FAILED");
+        }
+        catch (Exception ex)
+        {
+            throw new ExpedienteWriteException("resolve-lookup", "EXPEDIENTE_LOOKUP_FAILED", ex);
+        }
+        if (!result.Success) throw ResultFailure("resolve-lookup", "EXPEDIENTE_LOOKUP_FAILED", result);
         return result.Data.FirstOrDefault();
     }
+
+    private static ExpedienteWriteException ResultFailure<T>(string operation, string code, QueryResult<T> result) =>
+        new(operation, code, result.Cause ?? (string.IsNullOrWhiteSpace(result.ErrorMessage) ? null
+            : new InvalidOperationException(result.ErrorMessage)));
 
     private static QueryOptions InsertOptions(string table, string identity, Dictionary<string, object?> values) => new()
     {
