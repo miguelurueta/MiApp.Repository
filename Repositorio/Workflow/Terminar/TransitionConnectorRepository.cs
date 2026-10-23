@@ -111,7 +111,7 @@ public sealed class TransitionConnectorRepository(
         cancellationToken.ThrowIfCancellationRequested();
         var result = await crud.GetAllAsync<T>(options).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!result.Success) throw new InvalidOperationException("The Workflow connector query failed.");
+        if (!result.Success) throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadConnectors);
         return result.Data.ToArray();
     }
 

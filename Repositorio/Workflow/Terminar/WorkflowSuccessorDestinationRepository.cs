@@ -1,3 +1,4 @@
+using MiApp.Models.Models.Workflow.Terminar;
 using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
@@ -52,7 +53,7 @@ public sealed class WorkflowSuccessorDestinationRepository(IDapperCrudEngine cru
             Limit = 2
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!result.Success) throw new InvalidOperationException("The Workflow group query failed.");
+        if (!result.Success) throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadDestination);
         return result.Data.ToArray();
     }
 
@@ -70,7 +71,7 @@ public sealed class WorkflowSuccessorDestinationRepository(IDapperCrudEngine cru
             Limit = 2
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!result.Success) throw new InvalidOperationException("The Workflow user query failed.");
+        if (!result.Success) throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadDestination);
         return result.TotalRecords == 1;
     }
 

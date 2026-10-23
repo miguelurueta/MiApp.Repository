@@ -1,3 +1,4 @@
+using MiApp.Models.Models.Workflow.Terminar;
 using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
@@ -126,7 +127,7 @@ public sealed class WorkflowRadicacionPreparationStore(IDapperCrudEngine crud, I
             Limit = 2
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!result.Success) throw new InvalidOperationException("The Radicacion preparation query failed.");
+        if (!result.Success) throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadRadicacion);
         return result.Data.ToArray();
     }
 }

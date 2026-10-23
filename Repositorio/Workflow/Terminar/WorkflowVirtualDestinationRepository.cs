@@ -1,3 +1,4 @@
+using MiApp.Models.Models.Workflow.Terminar;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using MiApp.Repository.DataAccess;
@@ -231,7 +232,7 @@ public sealed class WorkflowVirtualDestinationRepository(
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Success)
         {
-            throw new InvalidOperationException($"A virtual destination query failed. table={options.TableName}; message={result.Message}");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadDestination);
         }
         var rows = result.Data?.Take(2).ToArray() ?? [];
         return rows.Length switch

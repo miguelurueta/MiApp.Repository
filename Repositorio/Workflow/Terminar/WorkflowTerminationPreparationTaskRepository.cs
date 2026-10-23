@@ -1,3 +1,4 @@
+using MiApp.Models.Models.Workflow.Terminar;
 using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
@@ -117,7 +118,7 @@ public sealed class WorkflowTerminationPreparationTaskRepository(
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Success)
-            throw new InvalidOperationException("The selected Workflow task query failed.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadTask);
         return result.Data.ToArray();
     }
 }

@@ -221,7 +221,8 @@ internal static class WorkflowPreviewQuery
         var result = await crud.GetAllAsync<T>(options).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Success)
-            throw new InvalidOperationException("A Workflow preview read failed.");
+            throw WorkflowPersistenceFailure.From(result, typeof(T) == typeof(WorkflowPreviewTaskRow)
+                ? WorkflowFailureOperation.ReadTask : WorkflowFailureOperation.ReadIdentity);
         return result.Data.ToArray();
     }
 }

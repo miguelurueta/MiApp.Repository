@@ -51,7 +51,7 @@ public sealed class WorkflowTaskNotificationRecipientRepository(
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Success)
-            throw new InvalidOperationException("The Workflow notification recipient query failed.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadNotification);
 
         var rows = result.Data?.Take(2).ToArray() ?? [];
         if (rows.Length != 1
@@ -98,7 +98,7 @@ public sealed class WorkflowTaskNotificationRecipientRepository(
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Success)
-            throw new InvalidOperationException("The Workflow group notification recipient query failed.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadNotification);
 
         var emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var recipients = new List<WorkflowTaskNotificationRecipient>();

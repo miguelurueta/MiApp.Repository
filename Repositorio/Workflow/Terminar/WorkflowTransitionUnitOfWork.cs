@@ -161,11 +161,12 @@ public sealed class MySqlWorkflowTransitionUnitOfWork : IWorkflowTransitionUnitO
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var session = await _sessionFactory
+        var session = await _sessionFactory
             .OpenAsync(topology.WorkflowAlias, cancellationToken)
             .ConfigureAwait(false);
 
         var scope = new WorkflowTransitionScope(session.Connection, session.Transaction);
+        Exception? primaryFailure = null;
 
         try
         {
@@ -176,17 +177,25 @@ public sealed class MySqlWorkflowTransitionUnitOfWork : IWorkflowTransitionUnitO
         }
         catch (MySqlException exception) when (exception.Number is 1205 or 1213)
         {
-            await RollbackAfterFailureAsync(session).ConfigureAwait(false);
+            primaryFailure = exception;
+            await RollbackAfterFailureAsync(session, exception).ConfigureAwait(false);
             throw new WorkflowTransitionConcurrencyException(exception);
         }
-        catch
+        catch (Exception exception)
         {
-            await RollbackAfterFailureAsync(session).ConfigureAwait(false);
+            primaryFailure = exception;
+            await RollbackAfterFailureAsync(session, exception).ConfigureAwait(false);
             throw;
+        }
+        finally
+        {
+            try { await session.DisposeAsync().ConfigureAwait(false); }
+            catch when (primaryFailure is not null)
+            { primaryFailure.Data[WorkflowFailureEvidence.CleanupFailedKey] = true; }
         }
     }
 
-    private static async Task RollbackAfterFailureAsync(IWorkflowMySqlTransactionSession session)
+    private static async Task RollbackAfterFailureAsync(IWorkflowMySqlTransactionSession session, Exception primary)
     {
         try
         {
@@ -194,7 +203,7 @@ public sealed class MySqlWorkflowTransitionUnitOfWork : IWorkflowTransitionUnitO
         }
         catch
         {
-            // Preserve the functional or cancellation error that triggered rollback.
+            primary.Data[WorkflowFailureEvidence.RollbackFailedKey] = true;
         }
     }
 }
