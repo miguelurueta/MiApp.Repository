@@ -59,7 +59,8 @@ public sealed class SqlServerWorkflowTransitionUnitOfWork : IWorkflowTransitionU
         if (string.IsNullOrWhiteSpace(topology.WorkflowAlias) || !topology.IsSingleConnectionEligible)
             throw new InvalidOperationException("The workflow topology is not eligible for an atomic transition.");
 
-        await using var session = await _sessionFactory.OpenAsync(topology.WorkflowAlias, cancellationToken).ConfigureAwait(false);
+        var session = await _sessionFactory.OpenAsync(topology.WorkflowAlias, cancellationToken).ConfigureAwait(false);
+        Exception? primaryFailure = null;
         try
         {
             var result = await operation(new WorkflowTransitionScope(session.Connection, session.Transaction), cancellationToken).ConfigureAwait(false);
@@ -69,13 +70,21 @@ public sealed class SqlServerWorkflowTransitionUnitOfWork : IWorkflowTransitionU
         }
         catch (SqlException exception) when (exception.Number is 1205 or 1222)
         {
-            try { await session.RollbackAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
+            primaryFailure = exception;
+            try { await session.RollbackAsync(CancellationToken.None).ConfigureAwait(false); } catch { exception.Data[WorkflowFailureEvidence.RollbackFailedKey] = true; }
             throw new WorkflowTransitionConcurrencyException(exception);
         }
-        catch
+        catch (Exception exception)
         {
-            try { await session.RollbackAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
+            primaryFailure = exception;
+            try { await session.RollbackAsync(CancellationToken.None).ConfigureAwait(false); } catch { exception.Data[WorkflowFailureEvidence.RollbackFailedKey] = true; }
             throw;
+        }
+        finally
+        {
+            try { await session.DisposeAsync().ConfigureAwait(false); }
+            catch when (primaryFailure is not null)
+            { primaryFailure.Data[WorkflowFailureEvidence.CleanupFailedKey] = true; }
         }
     }
 }

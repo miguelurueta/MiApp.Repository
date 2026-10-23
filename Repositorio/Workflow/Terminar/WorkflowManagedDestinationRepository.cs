@@ -1,3 +1,4 @@
+using MiApp.Models.Models.Workflow.Terminar;
 using System.Globalization;
 using MiApp.Repository.DataAccess;
 
@@ -177,7 +178,7 @@ public sealed class WorkflowManagedDestinationRepository(
             Limit = 1
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        EnsureSuccess(result.Success, result.Message, "approval");
+        EnsureSuccess(result, "approval");
         return result.Data?.Any() == true;
     }
 
@@ -263,7 +264,7 @@ public sealed class WorkflowManagedDestinationRepository(
         cancellationToken.ThrowIfCancellationRequested();
         var result = await crud.GetAllAsync<T>(options).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        EnsureSuccess(result.Success, result.Message, stage);
+        EnsureSuccess(result, stage);
         var rows = result.Data?.Take(2).ToArray() ?? [];
         return rows.Length switch
         {
@@ -273,12 +274,10 @@ public sealed class WorkflowManagedDestinationRepository(
         };
     }
 
-    private static void EnsureSuccess(bool success, string? message, string stage)
+    private static void EnsureSuccess<T>(QueryResult<T> result, string stage)
     {
-        if (!success) throw new WorkflowManagedDestinationRepositoryException(
-            stage,
-            new InvalidOperationException(
-                string.IsNullOrWhiteSpace(message) ? "Managed destination query failed." : message));
+        if (!result.Success) throw new WorkflowManagedDestinationRepositoryException(
+            stage, WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadDestination));
     }
 
     private static int ToPositiveInt(object? value)

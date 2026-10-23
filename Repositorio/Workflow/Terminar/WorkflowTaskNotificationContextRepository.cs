@@ -100,7 +100,7 @@ public sealed class WorkflowTaskNotificationContextRepository(
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!fieldResult.Success)
-            throw new InvalidOperationException("The Workflow notification field query failed.");
+            throw WorkflowPersistenceFailure.From(fieldResult, WorkflowFailureOperation.ReadNotification);
 
         var fields = fieldResult.Data?.ToArray() ?? [];
         var radicadoFields = fields.Where(value => value.IsRadicado != 0).Take(2).ToArray();
@@ -192,7 +192,7 @@ public sealed class WorkflowTaskNotificationContextRepository(
         var result = await crud.GetAllAsync<T>(options).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Success)
-            throw new InvalidOperationException("A Workflow notification context query failed.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadNotification);
 
         var rows = result.Data?.Take(2).ToArray() ?? [];
         return rows.Length switch

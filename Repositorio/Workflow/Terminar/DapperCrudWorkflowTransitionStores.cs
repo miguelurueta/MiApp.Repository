@@ -40,7 +40,7 @@ public sealed class DapperCrudWorkflowSuccessorTaskStore(
                 ["ESTADO_ACTIVIDA_MODULO_RAD"] = instruction.RadicacionActivityState
             }), scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
         if (!result.Success || result.TotalRecords != 1 || result.Data.SingleOrDefault() <= 0)
-            throw new InvalidOperationException($"The workflow state insert failed. {result.Message}");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.CreateState);
         return result.Data.Single();
     }
 
@@ -77,14 +77,17 @@ public sealed class DapperCrudWorkflowRadicacionTransitionStore(
                 ["estado"] = transition.ExpectedState
             }
         }, scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
-        if (!result.Success) throw new InvalidOperationException("The DA conditional update failed.");
+        if (!result.Success) throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.UpdateRadicacion);
 
         if (transition.BindLegacyResponse)
         {
             if (transition.ResponseId <= 0 || transition.WorkflowRouteId <= 0)
                 throw new InvalidOperationException("Trusted legacy response binding is incomplete.");
 
-            var responseAffected = await scope.Connection.ExecuteAsync(new CommandDefinition(
+            int responseAffected;
+            try
+            {
+                responseAffected = await scope.Connection.ExecuteAsync(new CommandDefinition(
                 $"""
                 UPDATE {dialect.RadicacionCrudTable(schema, "ra_respuesta_radicado")}
                 SET ID_RUTA_WF = @WorkflowRouteId,
@@ -101,8 +104,12 @@ public sealed class DapperCrudWorkflowRadicacionTransitionStore(
                 },
                 scope.Transaction,
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception exception)
+            { throw new WorkflowPersistenceFailureException(WorkflowFailureOperation.BindResponse, exception); }
             if (responseAffected != 1)
-                throw new InvalidOperationException("The legacy response binding must affect exactly one record.");
+                throw new WorkflowPersistenceFailureException(WorkflowFailureOperation.BindResponse, failureCause: WorkflowFailureCause.PersistenceContract);
         }
 
         return result.TotalRecords ?? 0;
@@ -139,7 +146,7 @@ public sealed class DapperCrudWorkflowTerminationAuditStore(
                 ["id_operacion"] = audit.ClosedStateId
             }), scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
         if (!result.Success || result.TotalRecords != 1 || result.Data.SingleOrDefault() <= 0)
-            throw new InvalidOperationException("The workflow audit insert must affect exactly one record.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.WriteAudit);
         return result.Data.Single();
     }
 }
@@ -196,7 +203,7 @@ public sealed class DapperCrudWorkflowTaskTransitionStore(
         }, scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
 
         if (!result.Success)
-            throw new InvalidOperationException("The workflow task conditional close failed.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.CloseSource);
         return result.TotalRecords ?? 0;
     }
 
@@ -244,7 +251,7 @@ public sealed class DapperCrudWorkflowIdempotencyStore(
         if (!result.Success && result.ErrorKind == DatabaseErrorKind.DuplicateKey)
             return null;
         if (!result.Success || result.TotalRecords != 1 || result.Data.SingleOrDefault() <= 0)
-            throw new InvalidOperationException("The idempotency reservation must create exactly one record.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReserveIdempotency);
         return result.Data.Single();
     }
 
@@ -287,7 +294,7 @@ public sealed class DapperCrudWorkflowIdempotencyStore(
         }, scope.Connection, scope.Transaction, cancellationToken).ConfigureAwait(false);
 
         if (!result.Success)
-            throw new InvalidOperationException("The idempotency completion update failed.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.CompleteIdempotency);
         return result.TotalRecords ?? 0;
     }
 }

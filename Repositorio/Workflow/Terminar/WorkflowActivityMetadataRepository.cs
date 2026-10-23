@@ -1,3 +1,4 @@
+using MiApp.Models.Models.Workflow.Terminar;
 using MiApp.Repository.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Workflow.Terminar;
@@ -98,7 +99,7 @@ public sealed class WorkflowActivityMetadataRepository(
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Success)
-            throw new InvalidOperationException("The Workflow activity metadata query failed.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadActivity);
         return result.Data.ToArray();
     }
 
@@ -138,7 +139,7 @@ public sealed class WorkflowActivityMetadataRepository(
 
         if (!result.Success)
         {
-            throw new InvalidOperationException("The Workflow final activity query failed.");
+            throw WorkflowPersistenceFailure.From(result, WorkflowFailureOperation.ReadFinalActivity);
         }
 
         var matches = result.Data.Take(2).ToArray();
