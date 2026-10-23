@@ -1267,6 +1267,7 @@ namespace MiApp.Repository.DataAccess
                 result.Data = new[] { false };
                 result.TotalRecords = 0;
                 result.ErrorCode = 500;
+                result.Cause = ex; // Preserve the provider cause for controlled application diagnostics.
                 result.ErrorMessage = $"UpdateDynamicWithValidationAsync error: {ex.Message}";
                 result.Message = $"UpdateDynamicWithValidationAsync error: {ex.Message}";
                 result.Success = false;

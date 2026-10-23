@@ -1,4 +1,4 @@
-﻿using MiApp.DTOs.DTOs.Errors;
+using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.General;
 using MiApp.DTOs.DTOs.GestorDocumental.usuario;
 using MiApp.DTOs.DTOs.Radicacion.Tramite;
@@ -18,6 +18,10 @@ namespace MiApp.Services.Service.Usuario
         Task<AppResponses<RemitDestInterno>> SolicitaEstructuraIdUsuarioGestion(
             int idUsuarioGestion,
             string defaultDbAlias);
+
+        Task<AppResponses<RemitDestInterno>> SolicitaEstructuraIdUsuarioGestion(
+            int idUsuarioGestion,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic);
         Task<AppResponse<RemitDestInterno>> SolicitaRelacionUsuarioDocuarchiGestion(
             int IdUsuarioDocuarchi,
             string defaultDbAlias);
@@ -125,6 +129,11 @@ namespace MiApp.Services.Service.Usuario
         public async Task<AppResponses<RemitDestInterno>> SolicitaEstructuraIdUsuarioGestion(
             int idUsuarioGestion,
             string defaultDbAlias)
+            => await SolicitaEstructuraIdUsuarioGestion(idUsuarioGestion, defaultDbAlias, null);
+
+        public async Task<AppResponses<RemitDestInterno>> SolicitaEstructuraIdUsuarioGestion(
+            int idUsuarioGestion,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
         {
             var resultado = new QueryResult<RemitDestInterno>();
 
@@ -146,6 +155,7 @@ namespace MiApp.Services.Service.Usuario
                 };
 
                 var resultadoD = await _DaperCrudEngine.GetAllAsync<RemitDestInterno>(queryOptionEmp);
+                if (!resultadoD.Success) diagnostic?.Capture("read-da-user", resultadoD.Cause);
 
                 if (resultadoD.Success && resultadoD.Data != null && resultadoD.Data.Any())
                 {
@@ -174,6 +184,7 @@ namespace MiApp.Services.Service.Usuario
             }
             catch (Exception ex)
             {
+                diagnostic?.Capture("read-da-user", ex);
                 return new AppResponses<RemitDestInterno>
                 {
                     success = false,

@@ -1,4 +1,5 @@
-﻿
+using MiApp.Repository.Repositorio.DataAccess;
+
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Radicacion.PlantillaRadicado;
@@ -16,6 +17,10 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         Task<AppResponses<SystemPlantillaRadicado>> SolicitaEstructuraPlantillaRadicacionDefault(
             string defaultDbAlias
         );
+
+        Task<AppResponses<SystemPlantillaRadicado>> SolicitaEstructuraPlantillaRadicacionDefault(
+            string defaultDbAlias
+        , DatabaseOperationDiagnostics? diagnostic);
     }
 
     public class SystemPlantillaRadicadoR : ISystemPlantillaRadicadoR
@@ -129,6 +134,11 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
         public async Task<AppResponses<SystemPlantillaRadicado>> SolicitaEstructuraPlantillaRadicacionDefault(
             string defaultDbAlias
         )
+            => await SolicitaEstructuraPlantillaRadicacionDefault(defaultDbAlias, null);
+
+        public async Task<AppResponses<SystemPlantillaRadicado>> SolicitaEstructuraPlantillaRadicacionDefault(
+            string defaultDbAlias
+        , DatabaseOperationDiagnostics? diagnostic)
         {
             var Resultado = new QueryResult<SystemPlantillaRadicado>();
 
@@ -153,6 +163,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     DefaultAlias = defaultDbAlias
                 };
                 var resultadoD = await _DaperCrudEngine.GetAllAsync<SystemPlantillaRadicado>(queryOptions);
+                if (!resultadoD.Success) diagnostic?.Capture("read-da-template", resultadoD.Cause);
                 if (resultadoD.Success && resultadoD.Data != null && resultadoD.Data.Any())
                 {
                     return new AppResponses<SystemPlantillaRadicado>
@@ -182,6 +193,7 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
             }
             catch (Exception ex)
             {
+                diagnostic?.Capture("read-da-template", ex);
                 return new AppResponses<SystemPlantillaRadicado>
                 {
                     success = false,

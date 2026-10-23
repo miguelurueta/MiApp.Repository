@@ -35,6 +35,23 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
             DateTime fechaIni,
             string defaultDbAlias);
+
+        Task<AppResponses<RegistroTareaWorkflowResultDto>> RegistrarTareaWorkflowAsync(
+            int idRuta,
+            string nombreRuta,
+            int idGabinete,
+            int? idImagen,
+            int idActividadWorkflow,
+            int idUsuarioWorkflow,
+            int idFlujoTrabajo,
+            int idActiovidadFujoTrabajo,
+            int idUsuarioWorkflowFlujoTrabajo,
+            int estadoActividaModuloRad,
+            int estadoModuloRadicado,
+            int estadoRecuperacionFlujoTrabajo,
+            IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
+            DateTime fechaIni,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic);
     }
 
     public sealed class RegistroRadicadoTareaWorkflowRepository : IRegistroRadicadoTareaWorkflowRepository
@@ -64,6 +81,24 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
             DateTime fechaIni,
             string defaultDbAlias)
+            => await RegistrarTareaWorkflowAsync(idRuta, nombreRuta, idGabinete, idImagen, idActividadWorkflow, idUsuarioWorkflow, idFlujoTrabajo, idActiovidadFujoTrabajo, idUsuarioWorkflowFlujoTrabajo, estadoActividaModuloRad, estadoModuloRadicado, estadoRecuperacionFlujoTrabajo, relaciones, fechaIni, defaultDbAlias, null);
+
+        public async Task<AppResponses<RegistroTareaWorkflowResultDto>> RegistrarTareaWorkflowAsync(
+            int idRuta,
+            string nombreRuta,
+            int idGabinete,
+            int? idImagen,
+            int idActividadWorkflow,
+            int idUsuarioWorkflow,
+            int idFlujoTrabajo,
+            int idActiovidadFujoTrabajo,
+            int idUsuarioWorkflowFlujoTrabajo,
+            int estadoActividaModuloRad,
+            int estadoModuloRadicado,
+            int estadoRecuperacionFlujoTrabajo,
+            IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
+            DateTime fechaIni,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
         {
             if (idRuta <= 0) return Validation("idRuta", "IdRuta requerido");
             if (string.IsNullOrWhiteSpace(nombreRuta)) return Validation("nombreRuta", "NombreRuta requerido");
@@ -135,7 +170,10 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
 
                 await InsertEstadoAsync(conn, trans, estado);
 
+                paso = "commit";
+                diagnostic?.AttemptCommit();
                 trans.Commit();
+                diagnostic?.ConfirmCommit();
 
                 return new AppResponses<RegistroTareaWorkflowResultDto>
                 {
@@ -150,7 +188,12 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             }
             catch (Exception ex)
             {
-                try { trans?.Rollback(); } catch { }
+                diagnostic?.Capture("register-wf-task:" + paso, ex);
+                try { trans?.Rollback(); }
+                catch (Exception rollbackError)
+                {
+                    diagnostic?.CaptureSecondary("rollback-wf-task", rollbackError);
+                }
 
                 return new AppResponses<RegistroTareaWorkflowResultDto>
                 {
@@ -170,8 +213,18 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             }
             finally
             {
-                trans?.Dispose();
-                conn?.Dispose();
+                if (diagnostic == null)
+                {
+                    trans?.Dispose();
+                    conn?.Dispose();
+                }
+                else
+                {
+                    try { trans?.Dispose(); }
+                    catch (Exception cleanupError) { diagnostic.CaptureSecondary("dispose-wf-transaction", cleanupError); }
+                    try { conn?.Dispose(); }
+                    catch (Exception cleanupError) { diagnostic.CaptureSecondary("dispose-wf-connection", cleanupError); }
+                }
             }
         }
 
