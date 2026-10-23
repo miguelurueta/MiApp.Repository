@@ -84,7 +84,10 @@ public sealed class DapperCrudWorkflowRadicacionTransitionStore(
             if (transition.ResponseId <= 0 || transition.WorkflowRouteId <= 0)
                 throw new InvalidOperationException("Trusted legacy response binding is incomplete.");
 
-            var responseAffected = await scope.Connection.ExecuteAsync(new CommandDefinition(
+            int responseAffected;
+            try
+            {
+                responseAffected = await scope.Connection.ExecuteAsync(new CommandDefinition(
                 $"""
                 UPDATE {dialect.RadicacionCrudTable(schema, "ra_respuesta_radicado")}
                 SET ID_RUTA_WF = @WorkflowRouteId,
@@ -101,6 +104,10 @@ public sealed class DapperCrudWorkflowRadicacionTransitionStore(
                 },
                 scope.Transaction,
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception exception)
+            { throw new WorkflowPersistenceFailureException(WorkflowFailureOperation.BindResponse, exception); }
             if (responseAffected != 1)
                 throw new WorkflowPersistenceFailureException(WorkflowFailureOperation.BindResponse, failureCause: WorkflowFailureCause.PersistenceContract);
         }
