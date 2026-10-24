@@ -1,4 +1,4 @@
-﻿using MiApp.Models.Models.Workflow;
+using MiApp.Models.Models.Workflow;
 using MiApp.Models.Models.Workflow.Usuario;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
@@ -13,6 +13,8 @@ namespace MiApp.Repository.Repositorio.Workflow.usuario
     public interface IUsuarioWorkflowR {
         Task<AppResponse<UsuarioWorkflow>> SolicitaEstructuraUserWorkflow(string user,string defaultDbAlias);
         Task<AppResponse<UsuarioWorkflow>> SolicitaEstructuraIdUsuarioWorkflowId(int idUsuarioWorkflow,string defaultDbAlias);
+
+        Task<AppResponse<UsuarioWorkflow>> SolicitaEstructuraIdUsuarioWorkflowId(int idUsuarioWorkflow,string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic);
         Task<AppResponse<byte[]>> SolicitaFirmaUsuarioWorkflowAsync(int idUsuarioWorkflow, string defaultDbAlias);
     }
     public class UsuarioWorkflowR: IUsuarioWorkflowR
@@ -104,6 +106,9 @@ namespace MiApp.Repository.Repositorio.Workflow.usuario
             }
         }
         public async Task<AppResponse<UsuarioWorkflow>> SolicitaEstructuraIdUsuarioWorkflowId(int idUsuarioWorkflow,string defaultDbAlias)
+            => await SolicitaEstructuraIdUsuarioWorkflowId(idUsuarioWorkflow, defaultDbAlias, null);
+
+        public async Task<AppResponse<UsuarioWorkflow>> SolicitaEstructuraIdUsuarioWorkflowId(int idUsuarioWorkflow,string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
         {
             var resultado = new QueryResult<UsuarioWorkflow>();
             try
@@ -124,6 +129,7 @@ namespace MiApp.Repository.Repositorio.Workflow.usuario
                 };
 
                 var resultadoD = await _DaperCrudEngine.GetAllAsync<UsuarioWorkflow>(queryOptions);
+                if (!resultadoD.Success) diagnostic?.Capture("read-wf-user", resultadoD.Cause);
 
                 if (resultadoD.Success && resultadoD.Data != null && resultadoD.Data.Any())
                 {
@@ -151,6 +157,7 @@ namespace MiApp.Repository.Repositorio.Workflow.usuario
             }
             catch (Exception ex)
             {
+                diagnostic?.Capture("read-wf-user", ex);
                 return new AppResponse<UsuarioWorkflow>
                 {
                     Success = false,

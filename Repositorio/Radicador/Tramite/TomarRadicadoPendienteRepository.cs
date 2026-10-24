@@ -1,3 +1,4 @@
+using MiApp.Repository.Repositorio.DataAccess;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Repository.DataAccess;
@@ -20,7 +21,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             long idEstadoRadicado,
             int idPlantilla,
             int idUsuarioRadicador,
-            long idTareaWorkflow,
+            long? idTareaWorkflow,
             string defaultDbAlias);
     }
 
@@ -59,6 +60,12 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             {
                 var result = await _dapperCrudEngine.GetAllAsync<TomarRadicadoPendienteRegistroRow>(
                     BuildSelectOptions(idEstadoRadicado, defaultDbAlias));
+                if (!result.Success)
+                {
+                    var diagnostic = new DatabaseOperationDiagnostics();
+                    diagnostic.Capture("read-pending-record", result.Cause);
+                    diagnostic.ThrowIfFailed();
+                }
                 if (!result.Success || result.Data == null)
                 {
                     return Failure<TomarRadicadoPendienteRegistroRow>(
@@ -80,15 +87,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
                 return Success(row);
             }
-            catch
+            catch (DatabaseOperationDiagnosticException) { throw; }
+            catch (Exception ex)
             {
-                return Failure<TomarRadicadoPendienteRegistroRow>(
-                    "RADICACION_TOMAR_PENDIENTE_REPOSITORY_ERROR",
-                    "Error tecnico sanitizado",
-                    "No fue posible consultar el radicado pendiente.",
-                    "idEstadoRadicado",
-                    "Exception");
+                var diagnostic = new DatabaseOperationDiagnostics();
+                diagnostic.Capture("read-pending-record", ex);
+                throw new DatabaseOperationDiagnosticException(diagnostic);
             }
+
         }
 
         public async Task<AppResponses<TomarRadicadoPendienteActivoRow?>> SolicitaActivoExistente(
@@ -110,6 +116,12 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             {
                 var result = await _dapperCrudEngine.GetAllAsync<TomarRadicadoPendienteActivoRow>(
                     BuildActivoOptions(idPlantilla, idUsuarioRadicador, idEstadoRadicado, defaultDbAlias));
+                if (!result.Success)
+                {
+                    var diagnostic = new DatabaseOperationDiagnostics();
+                    diagnostic.Capture("read-existing-active", result.Cause);
+                    diagnostic.ThrowIfFailed();
+                }
                 if (!result.Success || result.Data == null)
                 {
                     return Failure<TomarRadicadoPendienteActivoRow?>(
@@ -127,22 +139,21 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     errors = []
                 };
             }
-            catch
+            catch (DatabaseOperationDiagnosticException) { throw; }
+            catch (Exception ex)
             {
-                return Failure<TomarRadicadoPendienteActivoRow?>(
-                    "RADICACION_TOMAR_PENDIENTE_REPOSITORY_ERROR",
-                    "Error tecnico sanitizado",
-                    "No fue posible validar si ya existe un radicado activo.",
-                    "idUsuarioRadicador",
-                    "Exception");
+                var diagnostic = new DatabaseOperationDiagnostics();
+                diagnostic.Capture("read-existing-active", ex);
+                throw new DatabaseOperationDiagnosticException(diagnostic);
             }
+
         }
 
         public async Task<AppResponses<int>> TomaPendiente(
             long idEstadoRadicado,
             int idPlantilla,
             int idUsuarioRadicador,
-            long idTareaWorkflow,
+            long? idTareaWorkflow,
             string defaultDbAlias)
         {
             if (idEstadoRadicado <= 0 || idPlantilla <= 0 || idUsuarioRadicador <= 0 || idTareaWorkflow <= 0)
@@ -161,6 +172,12 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     nameof(TomaPendiente));
                 if (!result.Success)
                 {
+                    var diagnostic = new DatabaseOperationDiagnostics();
+                    diagnostic.Capture("update-pending-state", result.Cause);
+                    diagnostic.ThrowIfFailed();
+                }
+                if (!result.Success)
+                {
                     return Failure<int>(
                         "RADICACION_TOMAR_PENDIENTE_REPOSITORY_ERROR",
                         result.Message,
@@ -176,15 +193,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     errors = []
                 };
             }
-            catch
+            catch (DatabaseOperationDiagnosticException) { throw; }
+            catch (Exception ex)
             {
-                return Failure<int>(
-                    "RADICACION_TOMAR_PENDIENTE_REPOSITORY_ERROR",
-                    "Error tecnico sanitizado",
-                    "No fue posible tomar el radicado pendiente.",
-                    "idEstadoRadicado",
-                    "Exception");
+                var diagnostic = new DatabaseOperationDiagnostics();
+                diagnostic.Capture("update-pending-state", ex);
+                throw new DatabaseOperationDiagnosticException(diagnostic);
             }
+
         }
 
         private static QueryOptions BuildSelectOptions(long idEstadoRadicado, string defaultDbAlias)
@@ -207,6 +223,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     "COALESCE(tde.id_gabinete, 0) AS IdGabinete",
                     "COALESCE(tde.nombre_gabinete_workflow, '') AS NombreGabinete",
                     "COALESCE(tde.tipo_tramite, 0) AS IdTipoTramite",
+                    "COALESCE(tde.util_tipo_modulo_envio, 0) AS UtilTipoModuloEnvio",
                     "COALESCE(tde.nombre_tramite, tde.Descripcion_Doc, '') AS NombreTramite",
                     "COALESCE(tde.ID_WF_FLUJOS_TRABAJO, 0) AS IdFlujoTrabajo",
                     "COALESCE(tde.id_ruta, 0) AS IdRutaWorkflow",
@@ -262,10 +279,10 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             long idEstadoRadicado,
             int idPlantilla,
             int idUsuarioRadicador,
-            long idTareaWorkflow,
+            long? idTareaWorkflow,
             string defaultDbAlias)
         {
-            return new QueryOptions
+            var options = new QueryOptions
             {
                 TableName = "ra_rad_estados_modulo_radicacion",
                 Filters = new Dictionary<string, object>
@@ -301,6 +318,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 UseValidateCampos = false,
                 DefaultAlias = defaultDbAlias
             };
+            if (!idTareaWorkflow.HasValue)
+            {
+                options.UpdateValues.Remove("id_tarea_workflow");
+                options.ReglasValidacionCampo.Remove("id_tarea_workflow");
+                options.CampoParameterRegla = options.CampoParameterRegla
+                    .Where(rule => rule.Nombre != "id_tarea_workflow").ToList();
+            }
+            return options;
         }
 
         private static AppResponses<T> Success<T>(T data)
@@ -383,6 +408,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         public int CodigoGabineteWorkflow { get; set; }
         public int ActivoModuloRespuesta { get; set; }
         public int UtilEstadoPendienteRad { get; set; }
+        public int UtilTipoModuloEnvio { get; set; }
     }
 
     public sealed class TomarRadicadoPendienteActivoRow

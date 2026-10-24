@@ -1,4 +1,5 @@
-﻿
+using MiApp.Repository.Repositorio.DataAccess;
+
 using MiApp.Models.Models.Workflow.Grupo;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.ErrorController;
@@ -8,6 +9,8 @@ namespace MiApp.Repository.Repositorio.Workflow.Grupo
     {
         Task<AppResponse<GruposWorkflow>> SolicitaEstructuraGrupoWorkflow(int idGrupo, string defaultDbAlias);
         Task<AppResponse<GruposWorkflow>> SolicitaIdActividadRelacionadaGrupo(int idGrupo, string defaultDbAlias);
+
+        Task<AppResponse<GruposWorkflow>> SolicitaIdActividadRelacionadaGrupo(int idGrupo, string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic);
     }
 
     public class GruposWorkflowR : IGruposWorkflowR
@@ -90,6 +93,11 @@ namespace MiApp.Repository.Repositorio.Workflow.Grupo
         public async Task<AppResponse<GruposWorkflow>> SolicitaIdActividadRelacionadaGrupo(
             int idGrupo,
             string defaultDbAlias)
+            => await SolicitaIdActividadRelacionadaGrupo(idGrupo, defaultDbAlias, null);
+
+        public async Task<AppResponse<GruposWorkflow>> SolicitaIdActividadRelacionadaGrupo(
+            int idGrupo,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
         {
             var resultado = new QueryResult<GruposWorkflow>();
 
@@ -112,6 +120,7 @@ namespace MiApp.Repository.Repositorio.Workflow.Grupo
                 };
 
                 var resultadoD = await _daperCrudEngine.GetAllAsync<GruposWorkflow>(queryOptions);
+                if (!resultadoD.Success) diagnostic?.Capture("read-wf-group", resultadoD.Cause);
 
                 if (resultadoD.Success && resultadoD.Data != null && resultadoD.Data.Any())
                 {
@@ -137,6 +146,7 @@ namespace MiApp.Repository.Repositorio.Workflow.Grupo
             }
             catch (Exception ex)
             {
+                diagnostic?.Capture("read-wf-group", ex);
                 return new AppResponse<GruposWorkflow>
                 {
                     Success = false,

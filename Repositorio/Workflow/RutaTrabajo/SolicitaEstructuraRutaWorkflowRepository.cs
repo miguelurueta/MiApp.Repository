@@ -1,3 +1,4 @@
+using MiApp.Repository.Repositorio.DataAccess;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Workflow.RutaTrabajo;
@@ -20,6 +21,8 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
         /// Si ocurre una excepción, retorna success = false con el detalle de error.
         /// </returns>
         Task<AppResponses<List<RutasWorkflow>?>> SolicitaEstructuraRutaWorkflowAsync(string defaultDbAlias);
+
+        Task<AppResponses<List<RutasWorkflow>?>> SolicitaEstructuraRutaWorkflowAsync(string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic);
     }
 
     public sealed class SolicitaEstructuraRutaWorkflowRepository : ISolicitaEstructuraRutaWorkflowRepository
@@ -33,6 +36,9 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
 
         /// <inheritdoc />
         public async Task<AppResponses<List<RutasWorkflow>?>> SolicitaEstructuraRutaWorkflowAsync(string defaultDbAlias)
+            => await SolicitaEstructuraRutaWorkflowAsync(defaultDbAlias, null);
+
+        public async Task<AppResponses<List<RutasWorkflow>?>> SolicitaEstructuraRutaWorkflowAsync(string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
         {
             try
             {
@@ -60,6 +66,7 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
                 };
 
                 var queryResult = await _dapperCrudEngine.GetAllAsync<RutasWorkflow>(queryOptions);
+                if (queryResult is { Success: false }) diagnostic?.Capture("read-wf-route", queryResult.Cause);
                 if (queryResult == null || !queryResult.Success)
                 {
                     return new AppResponses<List<RutasWorkflow>?>
@@ -101,6 +108,7 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             }
             catch (Exception ex)
             {
+                diagnostic?.Capture("read-wf-route", ex);
                 return new AppResponses<List<RutasWorkflow>?>
                 {
                     success = false,

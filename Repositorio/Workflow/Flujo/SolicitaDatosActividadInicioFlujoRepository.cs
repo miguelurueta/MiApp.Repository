@@ -1,3 +1,4 @@
+using MiApp.Repository.Repositorio.DataAccess;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Workflow.Flujo;
@@ -16,6 +17,10 @@ namespace MiApp.Repository.Repositorio.Workflow.Flujo
         Task<AppResponses<SolicitaDatosActividadInicioFlujo>> SolicitaDatosActividadInicioFlujoAsync(
             int idFlujoTrabajo,
             string defaultDbAlias);
+
+        Task<AppResponses<SolicitaDatosActividadInicioFlujo>> SolicitaDatosActividadInicioFlujoAsync(
+            int idFlujoTrabajo,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic);
     }
 
     public sealed class SolicitaDatosActividadInicioFlujoRepository : ISolicitaDatosActividadInicioFlujoRepository
@@ -30,6 +35,11 @@ namespace MiApp.Repository.Repositorio.Workflow.Flujo
         public async Task<AppResponses<SolicitaDatosActividadInicioFlujo>> SolicitaDatosActividadInicioFlujoAsync(
             int idFlujoTrabajo,
             string defaultDbAlias)
+            => await SolicitaDatosActividadInicioFlujoAsync(idFlujoTrabajo, defaultDbAlias, null);
+
+        public async Task<AppResponses<SolicitaDatosActividadInicioFlujo>> SolicitaDatosActividadInicioFlujoAsync(
+            int idFlujoTrabajo,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
         {
             try
             {
@@ -62,6 +72,7 @@ namespace MiApp.Repository.Repositorio.Workflow.Flujo
                 };
 
                 var queryResult = await _dapperCrudEngine.GetAllAsync<SolicitaDatosActividadInicioFlujo>(queryOptions);
+                if (!queryResult.Success) diagnostic?.Capture("read-wf-initial-activity", queryResult.Cause);
                 if (queryResult == null || !queryResult.Success)
                 {
                     return new AppResponses<SolicitaDatosActividadInicioFlujo>
@@ -103,6 +114,7 @@ namespace MiApp.Repository.Repositorio.Workflow.Flujo
             }
             catch (Exception ex)
             {
+                diagnostic?.Capture("read-wf-initial-activity", ex);
                 return new AppResponses<SolicitaDatosActividadInicioFlujo>
                 {
                     success = false,
