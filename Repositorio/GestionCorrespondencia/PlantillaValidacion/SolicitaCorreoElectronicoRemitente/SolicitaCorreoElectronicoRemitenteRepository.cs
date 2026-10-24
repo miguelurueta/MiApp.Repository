@@ -15,6 +15,8 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.PlantillaValidacio
             long idPlantillaRadicado,
             long idDestinatarioExterno,
             string defaultDbAlias);
+        Task<AppResponses<string>> SolicitaCorreoElectronicoRemitenteAsync(long idPlantillaRadicado,
+            long idDestinatarioExterno, string defaultDbAlias, DatabaseOperationDiagnostics diagnostic);
     }
 
     public sealed class SolicitaCorreoElectronicoRemitenteRepository : ISolicitaCorreoElectronicoRemitenteRepository
@@ -36,6 +38,14 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.PlantillaValidacio
             long idPlantillaRadicado,
             long idDestinatarioExterno,
             string defaultDbAlias)
+            => await Read(idPlantillaRadicado, idDestinatarioExterno, defaultDbAlias, null);
+
+        public Task<AppResponses<string>> SolicitaCorreoElectronicoRemitenteAsync(long idPlantillaRadicado,
+            long idDestinatarioExterno, string defaultDbAlias, DatabaseOperationDiagnostics diagnostic)
+            => Read(idPlantillaRadicado, idDestinatarioExterno, defaultDbAlias, diagnostic);
+
+        private async Task<AppResponses<string>> Read(long idPlantillaRadicado, long idDestinatarioExterno,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
         {
             try
             {
@@ -71,7 +81,7 @@ LIMIT 1;
                 var idScript = await conn.ExecuteScalarAsync<long?>(sqlScript, new { idPlantillaRadicado });
                 if (!idScript.HasValue || idScript.Value <= 0)
                 {
-                    return Empty("Sin resultados");
+                    return Empty("Sin resultados", diagnostic is not null);
                 }
 
                 // 2) Plantilla de validación relacionada a ese script
@@ -85,7 +95,7 @@ LIMIT 1;
                 var idPlantillaValidacion = await conn.ExecuteScalarAsync<int?>(sqlPlantillaValidacionId, new { idScript });
                 if (!idPlantillaValidacion.HasValue || idPlantillaValidacion.Value <= 0)
                 {
-                    return Empty("Sin resultados");
+                    return Empty("Sin resultados", diagnostic is not null);
                 }
 
                 // 3) Campo marcado como correo electrónico
@@ -101,7 +111,7 @@ LIMIT 1;
                 var emailColumn = await conn.ExecuteScalarAsync<string?>(sqlEmailColumn, new { idPlantillaValidacion });
                 if (string.IsNullOrWhiteSpace(emailColumn))
                 {
-                    return Empty("Sin resultados");
+                    return Empty("Sin resultados", diagnostic is not null);
                 }
 
                 // 4) Nombre físico de plantilla/tabla destino
@@ -115,7 +125,7 @@ LIMIT 1;
                 var tableName = await conn.ExecuteScalarAsync<string?>(sqlPlantillaNombre, new { idPlantillaValidacion });
                 if (string.IsNullOrWhiteSpace(tableName))
                 {
-                    return Empty("Sin resultados");
+                    return Empty("Sin resultados", diagnostic is not null);
                 }
 
                 // 5) Primary key de la plantilla (para poder buscar por idDestinatarioExterno)
@@ -130,7 +140,7 @@ LIMIT 1;
                 var pkColumn = await conn.ExecuteScalarAsync<string?>(sqlPkColumn, new { idPlantillaValidacion });
                 if (string.IsNullOrWhiteSpace(pkColumn))
                 {
-                    return Empty("Sin resultados");
+                    return Empty("Sin resultados", diagnostic is not null);
                 }
 
                 emailColumn = emailColumn.Trim();
@@ -152,7 +162,7 @@ WHERE TABLE_SCHEMA = DATABASE()
                 var tableExists = await conn.ExecuteScalarAsync<long>(sqlValidateTable, new { tableName });
                 if (tableExists <= 0)
                 {
-                    return Empty("Sin resultados");
+                    return Empty("Sin resultados", diagnostic is not null);
                 }
 
                 const string sqlValidateColumn = @"
@@ -166,7 +176,7 @@ WHERE TABLE_SCHEMA = DATABASE()
                 var pkColumnExists = await conn.ExecuteScalarAsync<long>(sqlValidateColumn, new { tableName, columnName = pkColumn });
                 if (emailColumnExists <= 0 || pkColumnExists <= 0)
                 {
-                    return Empty("Sin resultados");
+                    return Empty("Sin resultados", diagnostic is not null);
                 }
 
                 // 7) Obtener valor real del campo
@@ -179,7 +189,7 @@ LIMIT 1;
                 var email = await conn.ExecuteScalarAsync<string?>(sqlValue, new { idDestinatarioExterno });
                 sw.Stop();
 
-                _logger.LogInformation(
+                if (diagnostic is null) _logger.LogInformation(
                     "SolicitaCorreoElectronicoRemitente: idPlantillaRadicado={IdPlantillaRadicado} idDestinatarioExterno={IdDestinatarioExterno} alias={Alias} db={Db} script={Script} plantillaValidacion={PlantillaValidacion} table={Table} emailCol={EmailCol} pkCol={PkCol} ms={Ms}",
                     idPlantillaRadicado,
                     idDestinatarioExterno,
@@ -209,6 +219,7 @@ LIMIT 1;
             }
             catch (Exception ex)
             {
+                diagnostic?.Capture("read-primary-email", ex);
                 return new AppResponses<string>
                 {
                     success = false,
@@ -231,14 +242,14 @@ LIMIT 1;
         private static bool IsSafeIdentifier(string identifier)
             => !string.IsNullOrWhiteSpace(identifier) && IdentifierRegex.IsMatch(identifier);
 
-        private static AppResponses<string> Empty(string message)
+        private static AppResponses<string> Empty(string message, bool configurationMissing = false)
         {
             return new AppResponses<string>
             {
                 success = true,
                 message = message,
                 data = string.Empty,
-                meta = new AppMeta { Status = "empty" },
+                meta = new AppMeta { Status = configurationMissing ? "configuration_missing" : "empty" },
                 errors = []
             };
         }
@@ -264,4 +275,3 @@ LIMIT 1;
         }
     }
 }
-
