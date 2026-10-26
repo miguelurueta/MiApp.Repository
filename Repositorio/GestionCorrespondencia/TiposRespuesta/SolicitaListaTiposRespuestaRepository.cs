@@ -8,6 +8,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.TiposRespuesta
     public interface ISolicitaListaTiposRespuestaRepository
     {
         Task<List<ResponseDropdownDto>> SolicitaListaTiposRespuestaAsync(string defaultDbAlias);
+        Task<List<ResponseDropdownDto>> SolicitaListaTiposRespuestaAsync(string defaultDbAlias, DatabaseOperationDiagnostics diagnostic);
     }
 
     public sealed class SolicitaListaTiposRespuestaRepository : ISolicitaListaTiposRespuestaRepository
@@ -24,6 +25,12 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.TiposRespuesta
         }
 
         public async Task<List<ResponseDropdownDto>> SolicitaListaTiposRespuestaAsync(string defaultDbAlias)
+            => await Read(defaultDbAlias, null);
+
+        public Task<List<ResponseDropdownDto>> SolicitaListaTiposRespuestaAsync(string defaultDbAlias, DatabaseOperationDiagnostics diagnostic)
+            => Read(defaultDbAlias, diagnostic);
+
+        private async Task<List<ResponseDropdownDto>> Read(string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
         {
             var queryOptions = new QueryOptions
             {
@@ -48,6 +55,8 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.TiposRespuesta
             var queryResult = await _dapperCrudEngine.GetAllAsync<ResponseDropdownDto>(queryOptions);
             if (!queryResult.Success || queryResult.Data == null)
             {
+                diagnostic?.Capture("read-response-types", queryResult.Cause);
+                if (diagnostic is not null) return [];
                 _logger.LogWarning(
                     "SolicitaListaTiposRespuestaAsync: query without data alias={Alias} message={Message}",
                     defaultDbAlias,
