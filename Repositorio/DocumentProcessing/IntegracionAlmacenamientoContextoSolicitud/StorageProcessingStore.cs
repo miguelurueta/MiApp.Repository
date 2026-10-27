@@ -40,6 +40,18 @@ public sealed class StorageProcessingStore(IDbConnectionFactory connections, IDa
             throw new DatabaseOperationDiagnosticException(diagnostics);
         }
     }
+    // The caller owns this transaction: never commit, rollback, dispose or replace its connection.
+    public Task<T> Enlist<T>(StorageProcessingScope scope, IDbConnection connection, IDbTransaction transaction,
+        Func<Session, Task<T>> work, CancellationToken token = default)
+    {
+        StorageProcessingCanonicalIdentity.Required(scope.ScopeKey, 120);
+        if (!connections.GetAvailableAliases().Contains(scope.Alias, StringComparer.OrdinalIgnoreCase)
+            || !string.Equals(connections.ProviderBsd(), "mysql", StringComparison.OrdinalIgnoreCase)
+            || connection.State != ConnectionState.Open || !ReferenceEquals(transaction.Connection, connection))
+            throw new StorageProcessingException("STORAGE_PROCESSING_TRANSACTION_INVALID");
+        token.ThrowIfCancellationRequested();
+        return work(new Session(scope, reads, Writes, connection, transaction, token));
+    }
     public static bool IsDuplicate(Exception ex) =>
         ex is DatabaseOperationDiagnosticException diagnostic
         && diagnostic.Diagnostic.Cause is StorageProcessingException { Code: "STORAGE_PROCESSING_DUPLICATE" };
@@ -51,19 +63,33 @@ public sealed class StorageProcessingStore(IDbConnectionFactory connections, IDa
         private static readonly HashSet<string> Tables = ["policy", "policy_audit", "manifest", "manifest_file", "intent", "extraction_link", "retention_reference"];
         private static string Table(string table) => Tables.Contains(table)
             ? "ra_docproc_storage_" + table : throw new StorageProcessingException("STORAGE_PROCESSING_TABLE_INVALID");
-        public async Task<T[]> Rows<T>(string table, Dictionary<string, object> filters, bool locked = false, int limit = 100) where T : class
+        public async Task<T[]> Rows<T>(string table, Dictionary<string, object> filters, bool locked = false, int limit = 100, long? afterId = null, bool descending = false) where T : class
         {
             token.ThrowIfCancellationRequested();
             if (limit is < 1 or > 1000) throw new StorageProcessingException("STORAGE_PROCESSING_LIMIT_INVALID");
             if (typeof(T).GetProperty("ScopeKey") is not null) filters["scope_key"] = scope.ScopeKey;
             var query = new QueryOptions {
                 TableName = Table(table), DefaultAlias = scope.Alias, Filters = filters, Limit = limit,
+                OrderByFields = [new() { Column = "id", Direction = descending ? "DESC" : "ASC" }],
+                RawParameters = afterId.HasValue ? new() { ["id"] = afterId.Value } : new(),
+                AdvancedFilters = afterId.HasValue ? [new() { Column = "id", Operators = ">", Value = afterId.Value }] : [],
                 RawSelect = string.Join(",", typeof(T).GetProperties().Select(p => Column(p.Name) + " AS " + p.Name))
             };
             var result = await reads.GetAllBeginTransAsync<T>(query, connection, transaction, locked).ConfigureAwait(false);
             Ensure(result);
             return result.Data.ToArray();
         }
+        public async Task<bool> DocumentExists(StorageProcessingIdentity identity)
+        {
+            if (identity.Scope != scope || !Regex.IsMatch(identity.Cabinet, @"\A[A-Za-z0-9_]{1,80}\z"))
+                throw new StorageProcessingException("STORAGE_PROCESSING_IDENTITY_INVALID");
+            var result = await reads.GetAllBeginTransAsync<DocumentRow>(new QueryOptions {
+                TableName = identity.Cabinet, DefaultAlias = scope.Alias, RawSelect = "ID AS Id",
+                Filters = new() { ["ID"] = identity.DocumentId }, Limit = 1
+            }, connection, transaction, true).ConfigureAwait(false);
+            Ensure(result); return result.Data.Any();
+        }
+        public sealed class DocumentRow { public long Id { get; set; } }
         public async Task<T?> Existing<T>(string table, string select, long id) where T : class
         {
             if (table is not ("ra_docproc_job" or "ra_docproc_artifact")) throw new StorageProcessingException("STORAGE_PROCESSING_TABLE_INVALID");
