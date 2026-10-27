@@ -1,3 +1,4 @@
+using MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.AgentContext.Comun;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.GestionCorrespondencia.AgentContext.ContextoHistorico;
@@ -56,7 +57,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 {
                     return Error<RespuestaHistoricalContextReadModel>(
                         "Error al consultar contexto historico",
-                        string.IsNullOrWhiteSpace(result.ErrorMessage) ? result.Message : result.ErrorMessage);
+                        string.Empty, result.Cause, "read-context", requestId);
                 }
 
                 var rows = result.Data?.ToList() ?? [];
@@ -77,7 +78,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
             }
             catch (Exception ex)
             {
-                return Error<RespuestaHistoricalContextReadModel>("Error inesperado al consultar contexto historico", ex.Message);
+                return Error<RespuestaHistoricalContextReadModel>("Error inesperado al consultar contexto historico", string.Empty, ex, "read-context", requestId);
             }
         }
 
@@ -117,7 +118,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                 {
                     return Error<RespuestaHistoricalDocumentReadModel>(
                         "Error al consultar documentos de contexto historico",
-                        string.IsNullOrWhiteSpace(result.ErrorMessage) ? result.Message : result.ErrorMessage);
+                        string.Empty, result.Cause, "read-documents", requestId);
                 }
 
                 var rows = result.Data?.ToList() ?? [];
@@ -138,7 +139,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
             }
             catch (Exception ex)
             {
-                return Error<RespuestaHistoricalDocumentReadModel>("Error inesperado al consultar documentos de contexto historico", ex.Message);
+                return Error<RespuestaHistoricalDocumentReadModel>("Error inesperado al consultar documentos de contexto historico", string.Empty, ex, "read-documents", requestId);
             }
         }
 
@@ -167,6 +168,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
 
             return new QueryOptions
             {
+                EnableAudit = false,
                 TableName = "ra_context_history_context_index",
                 DefaultAlias = defaultDbAlias.Trim(),
                 Limit = Math.Max(1, query.MaxRespuestas),
@@ -216,6 +218,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
 
             return new QueryOptions
             {
+                EnableAudit = false,
                 TableName = "ra_context_history_document_index",
                 DefaultAlias = defaultDbAlias.Trim(),
                 Limit = Math.Max(1, query.MaxDocumentos),
@@ -238,7 +241,9 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
                     "fragments_json AS FragmentsJson",
                     "page_count AS PageCount",
                     "fragment_count AS FragmentCount",
-                    "indexed_at AS IndexedAt"
+                    "indexed_at AS IndexedAt",
+                    "content_hash AS ContentHash",
+                    "metadata_json AS MetadataJson"
                 ],
                 OrderByFields =
                 [
@@ -267,22 +272,13 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.A
             };
         }
 
-        private static AppResponses<List<T>> Error<T>(string message, string detail)
+        private static AppResponses<List<T>> Error<T>(string message, string detail, Exception? cause = null, string operation = "read-context", string? requestId = null)
         {
-            return new AppResponses<List<T>>
-            {
-                success = false,
-                message = message,
-                data = [],
-                errors =
-                [
-                    new AppError
-                    {
-                        Type = "Repository",
-                        Field = "contextoHistorico",
-                        Message = detail
-                    }
-                ]
+            return new AppResponses<List<T>> {
+                success = false, message = message, data = [],
+                meta = new AppMeta { RequestId = requestId, Status = "error" },
+                errors = [new AgentContextReadDiagnostic { Type = "Repository", Field = "contextoHistorico",
+                    Message = "La lectura del contexto no pudo completarse.", Cause = cause, Operation = operation }]
             };
         }
     }
