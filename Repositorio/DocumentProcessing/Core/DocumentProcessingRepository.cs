@@ -1,5 +1,7 @@
 using MiApp.Models.Models.DocumentProcessing.Core;
 using MiApp.Repository.DataAccess;
+using MiApp.Repository.Repositorio.DataAccess;
+using MiApp.Models.Models.DocumentProcessing.IntegracionAlmacenamientoContextoSolicitud;
 
 namespace MiApp.Repository.Repositorio.DocumentProcessing.Core
 {
@@ -19,10 +21,12 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Core
     public sealed class DocumentProcessingRepository : IDocumentProcessingRepository
     {
         private readonly IDapperCrudEngine _engine;
+        private readonly IDbConnectionFactory? _connections;
 
-        public DocumentProcessingRepository(IDapperCrudEngine engine)
+        public DocumentProcessingRepository(IDapperCrudEngine engine, IDbConnectionFactory? connections = null)
         {
             _engine = engine;
+            _connections = connections;
         }
 
         public async Task<long> CreateJobAsync(DocumentProcessingJob job, string defaultDbAlias, string usuario)
@@ -99,7 +103,8 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Core
             var result = await _engine.GetAllAsync<DocumentProcessingJob>(query);
             if (!result.Success)
             {
-                throw new InvalidOperationException(result.ErrorMessage);
+                throw new StorageProcessingException(result.ErrorKind == DatabaseErrorKind.DuplicateKey
+                    ? "STORAGE_PROCESSING_DUPLICATE" : "DOCPROC_JOB_QUERY_FAILED", result.Cause);
             }
 
             return result.Data.FirstOrDefault();
@@ -257,6 +262,9 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Core
                 }
             };
 
+            if (_connections is not null && artifact.ProcessorArtifactId.HasValue)
+                return await CreateReferencedArtifactAsync(artifact, options, defaultDbAlias);
+
             var result = await _engine.InsertDynamicWithValidationAsync(options, usuario, returnKey: true, keyName: "id");
             if (!result.Success)
             {
@@ -264,6 +272,50 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Core
             }
 
             return result.Data.FirstOrDefault();
+        }
+
+        private async Task<long> CreateReferencedArtifactAsync(DocumentProcessingArtifact artifact, QueryOptions options, string alias)
+        {
+            if (_engine is not IDapperCrudTransactionalEngine writes)
+                throw new StorageProcessingException("DOCPROC_TRANSACTION_ENGINE_REQUIRED");
+            if (!_connections!.GetAvailableAliases().Contains(alias, StringComparer.OrdinalIgnoreCase))
+                throw new StorageProcessingException("DOCPROC_ALIAS_UNKNOWN");
+            using var connection = await _connections.GetOpenConnectionAsync(alias);
+            using var transaction = connection.BeginTransaction();
+            var diagnostics = new DatabaseOperationDiagnostics();
+            try {
+                var parent = await _engine.GetAllBeginTransAsync<DocumentProcessingJob>(new QueryOptions {
+                    TableName = "ra_docproc_job", DefaultAlias = alias, RawSelect = "id AS Id", Filters = new() { ["id"] = artifact.DocprocJobId }, Limit = 1
+                }, connection, transaction, true);
+                if (!parent.Success) throw new StorageProcessingException("DOCPROC_DATABASE_FAILED", parent.Cause);
+                if (!parent.Data.Any()) throw new StorageProcessingException("DOCPROC_JOB_NOT_FOUND");
+                var previous = await _engine.GetAllBeginTransAsync<DocumentProcessingArtifact>(new QueryOptions {
+                    TableName = "ra_docproc_artifact", DefaultAlias = alias,
+                    RawSelect = "id AS Id,artifact_type AS ArtifactType,artifact_path AS ArtifactPath,artifact_hash AS ArtifactHash",
+                    Filters = new() { ["docproc_job_id"] = artifact.DocprocJobId, ["processor_type"] = artifact.ProcessorType, ["processor_artifact_id"] = artifact.ProcessorArtifactId!.Value }, Limit = 1
+                }, connection, transaction, true);
+                if (!previous.Success) throw new StorageProcessingException("DOCPROC_DATABASE_FAILED", previous.Cause);
+                var existing = previous.Data.SingleOrDefault();
+                long id;
+                if (existing is not null) {
+                    if (existing.ArtifactType != artifact.ArtifactType || existing.ArtifactPath != artifact.ArtifactPath || existing.ArtifactHash != artifact.ArtifactHash)
+                        throw new StorageProcessingException("DOCPROC_ARTIFACT_IDENTITY_CONFLICT");
+                    id = existing.Id;
+                }
+                else {
+                    options.IdentityColumn = "id";
+                    var inserted = await writes.InsertLongBeginTransV2Async(options, connection, transaction, CancellationToken.None);
+                    if (!inserted.Success) throw new StorageProcessingException("DOCPROC_DATABASE_FAILED", inserted.Cause);
+                    id = inserted.Data.Single();
+                }
+                diagnostics.AttemptCommit(); transaction.Commit(); diagnostics.ConfirmCommit();
+                return id;
+            }
+            catch (Exception primary) {
+                diagnostics.Capture("docproc.reflect-artifact", primary);
+                try { transaction.Rollback(); } catch (Exception secondary) { diagnostics.CaptureSecondary("docproc.reflect-artifact.rollback", secondary); }
+                throw new DatabaseOperationDiagnosticException(diagnostics);
+            }
         }
 
         public async Task<IReadOnlyList<DocumentProcessingArtifact>> ListArtifactsAsync(long jobId, string defaultDbAlias)
@@ -306,7 +358,8 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.Core
             var result = await _engine.GetAllAsync<DocumentProcessingArtifact>(query);
             if (!result.Success)
             {
-                throw new InvalidOperationException(result.ErrorMessage);
+                throw new StorageProcessingException(result.ErrorKind == DatabaseErrorKind.DuplicateKey
+                    ? "STORAGE_PROCESSING_DUPLICATE" : "DOCPROC_ARTIFACT_QUERY_FAILED", result.Cause);
             }
 
             return result.Data.ToList();

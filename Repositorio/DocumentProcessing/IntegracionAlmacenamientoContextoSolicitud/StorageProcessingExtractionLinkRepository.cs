@@ -4,6 +4,8 @@ namespace MiApp.Repository.Repositorio.DocumentProcessing.IntegracionAlmacenamie
 
 public interface IStorageProcessingExtractionLinkRepository
 {
+    Task<StorageProcessingExtractionLink> LinkClaimAsync(StorageProcessingClaim claim, long manifestFileId, long jobId, long? artifactId, CancellationToken token = default)
+        => throw new NotSupportedException("STORAGE_PROCESSING_FENCED_LINK_REQUIRED");
     Task<StorageProcessingExtractionLink> LinkAsync(StorageProcessingIdentity identity, long intentId, long manifestFileId, long jobId, long? artifactId, CancellationToken token = default);
     Task<StorageProcessingRetentionReference> RetainAsync(StorageProcessingIdentity identity, long linkId, string consumer, string externalReference, CancellationToken token = default);
     Task<bool> ReleaseAsync(StorageProcessingIdentity identity, long referenceId, int actorId, string requestId, CancellationToken token = default);
@@ -21,12 +23,22 @@ public sealed class StorageProcessingExtractionLinkRepository(StorageProcessingS
             ?? throw new StorageProcessingException("STORAGE_PROCESSING_LINK_NOT_FOUND");
         await RequireIntent(s, identity, row.IntentId); return row;
     }
-    public async Task<StorageProcessingExtractionLink> LinkAsync(StorageProcessingIdentity identity, long intentId, long manifestFileId, long jobId, long? artifactId, CancellationToken token = default)
+    public Task<StorageProcessingExtractionLink> LinkAsync(StorageProcessingIdentity identity, long intentId, long manifestFileId, long jobId, long? artifactId, CancellationToken token = default)
+        => LinkCore(identity, intentId, manifestFileId, jobId, artifactId, null, token);
+
+    public Task<StorageProcessingExtractionLink> LinkClaimAsync(StorageProcessingClaim claim, long manifestFileId, long jobId, long? artifactId, CancellationToken token = default)
+        => LinkCore(claim.Identity, claim.Intent.Id, manifestFileId, jobId, artifactId, claim, token);
+
+    private async Task<StorageProcessingExtractionLink> LinkCore(StorageProcessingIdentity identity, long intentId, long manifestFileId, long jobId, long? artifactId, StorageProcessingClaim? claim, CancellationToken token)
     {
         StorageProcessingCanonicalKey? requested = null;
         try {
             return await store.Transaction(identity.Scope, async s => {
                 var intent = await RequireIntent(s, identity, intentId);
+                var now = claim is null ? DateTime.UtcNow : await s.UtcNowAsync();
+                if (claim is not null && (intent.Revision != claim.Revision || intent.LeaseOwner != claim.Owner
+                    || intent.LeaseUntil is null || intent.LeaseUntil <= now || intent.Status != "dispatched"))
+                    throw new StorageProcessingException("STORAGE_PROCESSING_LEASE_LOST");
                 if (intent.ManifestId is null || intent.CanonicalIdentity is null) throw new StorageProcessingException("STORAGE_PROCESSING_MANIFEST_REQUIRED");
                 var file = (await s.Rows<StorageProcessingManifestFile>("manifest_file", new() { ["id"] = manifestFileId, ["manifest_id"] = intent.ManifestId.Value }, true)).SingleOrDefault()
                     ?? throw new StorageProcessingException("STORAGE_PROCESSING_FILE_NOT_FOUND");

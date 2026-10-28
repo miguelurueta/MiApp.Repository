@@ -23,7 +23,8 @@ public sealed class StorageProcessingIntentRepository(StorageProcessingStore sto
     public Task<bool> IsJobLinkedAsync(StorageProcessingIdentity identity, long intentId, long jobId, CancellationToken token = default) =>
         store.Transaction(identity.Scope, async s => {
             var row = (await s.Rows<StorageProcessingIntent>("intent", Filters(identity, intentId))).SingleOrDefault();
-            if (row?.ManifestId is null || row.Status is not ("ready" or "paused" or "dispatched" or "completed")) return false;
+            if (row?.ManifestId is null || row.Status is not ("ready" or "paused" or "dispatched" or "completed")
+                && !(row.Status == "failed" && row.LastErrorCode == "STORAGE_PROCESSING_PARTIAL")) return false;
             var links = await s.Rows<StorageProcessingExtractionLink>("extraction_link", new() { ["intent_id"] = row.Id, ["docproc_job_id"] = jobId }, limit: 1000);
             foreach (var link in links)
                 if ((await s.Rows<StorageProcessingManifestFile>("manifest_file", new() { ["id"] = link.ManifestFileId, ["manifest_id"] = row.ManifestId.Value }, limit: 1)).Length > 0) return true;
