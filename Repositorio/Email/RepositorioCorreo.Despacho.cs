@@ -46,9 +46,9 @@ public sealed partial class RepositorioCorreo
                 BuildWrite("ra_email_estado", defaultDbAlias, stateValues, null), ct);
             if (result.Success) return Success("RegistrarDespachoAtomico", result.Data.Single(), "Despacho registrado.");
             return Failure<int>(result.ErrorCode == 409 ? "EMAIL_IDEMPOTENCY_DUPLICATE" : "EMAIL_TRANSACTION_FAILED",
-                "No fue posible registrar el despacho atomico.");
+                "No fue posible registrar el despacho atomico.", errors: [new EmailRepositoryDiagnostic { Type = "Technical", Code = result.ErrorCode == 409 ? "EMAIL_IDEMPOTENCY_DUPLICATE" : "EMAIL_TRANSACTION_FAILED", Message = "No fue posible registrar el despacho atomico.", UserMessage = "No fue posible registrar el despacho atomico.", Cause = result.Cause, EngineCode = result.ErrorCode, Operation = "RegistrarDespachoAtomicoAsync" }]);
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception) { return Failure<int>("EMAIL_TRANSACTION_FAILED", "No fue posible registrar el despacho atomico."); }
+        catch (Exception exception) { return Failure<int>("EMAIL_TRANSACTION_FAILED", "No fue posible registrar el despacho atomico.", errors: [new EmailRepositoryDiagnostic { Type = "Technical", Code = "EMAIL_TRANSACTION_FAILED", Message = "No fue posible registrar el despacho atomico.", UserMessage = "No fue posible registrar el despacho atomico.", Cause = exception, Operation = "RegistrarDespachoAtomicoAsync" }]); }
     }
 }

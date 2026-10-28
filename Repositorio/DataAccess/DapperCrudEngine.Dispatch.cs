@@ -1,3 +1,4 @@
+using MiApp.Repository.Repositorio.DataAccess;
 using Dapper;
 using MySql.Data.MySqlClient;
 using System.Data.Common;
@@ -10,9 +11,10 @@ public partial class DapperCrudEngine
     public async Task<QueryResult<int>> InsertDispatchAtomicAsync(QueryOptions outbox, QueryOptions idempotency,
         QueryOptions initialState, CancellationToken cancellationToken = default)
     {
-        static QueryResult<int> Fail(int code) => new()
+        static QueryResult<int> Fail(int code, Exception? cause = null) => new()
         {
             ErrorCode = code,
+            Cause = cause,
             Success = false,
             Message = code == 409 ? "Registro duplicado" : code == 412
                 ? "Se requieren tablas InnoDB y una clave unica completa." : "No fue posible completar la transaccion."
@@ -87,14 +89,19 @@ public partial class DapperCrudEngine
                 await transaction.CommitAsync(cancellationToken);
                 return new QueryResult<int> { Success = true, Data = new[] { id }, TotalRecords = 3, Message = "Despacho atomico creado." };
             }
-            catch
+            catch (Exception primary)
             {
-                await transaction.RollbackAsync(CancellationToken.None);
-                throw;
+                var diagnostic = new DatabaseOperationDiagnostics();
+                diagnostic.Capture(stage == 1 ? "insert-outbox" : stage == 2 ? "insert-reservation" : "insert-state", primary);
+                try { await transaction.RollbackAsync(CancellationToken.None); }
+                catch (Exception secondary) { diagnostic.CaptureSecondary("rollback", secondary); }
+                if (primary is OperationCanceledException) throw;
+                throw new DatabaseOperationDiagnosticException(diagnostic);
             }
         }
         catch (OperationCanceledException) { throw; }
-        catch (MySqlException exception) when (exception.Number == 1062 && stage == 2) { return Fail(409); }
-        catch (Exception) { return Fail(500); }
+        catch (DatabaseOperationDiagnosticException exception) { return Fail(exception.Diagnostic.Cause is MySqlException mysql && mysql.Number == 1062 && stage == 2 ? 409 : 500, exception); }
+        catch (MySqlException exception) when (exception.Number == 1062 && stage == 2) { return Fail(409, exception); }
+        catch (Exception exception) { return Fail(500, exception); }
     }
 }

@@ -404,7 +404,7 @@ public sealed partial class RepositorioCorreo : IRepositorioCorreo
 
             if (!result.Success)
             {
-                return EngineFailure<T?>(method, result.Message, meta);
+                return EngineFailure<T?>(method, result.Message, meta, cause: result.Cause, engineCode: result.ErrorCode);
             }
 
             return Success(method, result.Data?.FirstOrDefault(), "Consulta ejecutada.", meta);
@@ -436,7 +436,7 @@ public sealed partial class RepositorioCorreo : IRepositorioCorreo
 
             if (!result.Success)
             {
-                return EngineFailure<List<T>>(method, result.Message, meta, new List<T>());
+                return EngineFailure<List<T>>(method, result.Message, meta, new List<T>(), result.Cause, result.ErrorCode);
             }
 
             return Success(method, result.Data?.ToList() ?? new List<T>(), "Consulta ejecutada.", meta);
@@ -469,7 +469,7 @@ public sealed partial class RepositorioCorreo : IRepositorioCorreo
 
             return result.Success
                 ? Success(method, result.Data.FirstOrDefault(), "Registro creado.", meta)
-                : EngineFailure<int>(method, result.Message, meta, 0);
+                : EngineFailure<int>(method, result.Message, meta, 0, result.Cause, result.ErrorCode);
         }
         catch (Exception exception)
         {
@@ -497,7 +497,7 @@ public sealed partial class RepositorioCorreo : IRepositorioCorreo
 
             return result.Success
                 ? Success(method, result.Data.FirstOrDefault(), "Registro actualizado.", meta)
-                : EngineFailure<bool>(method, result.Message, meta, false);
+                : EngineFailure<bool>(method, result.Message, meta, false, result.Cause, result.ErrorCode);
         }
         catch (Exception exception)
         {
@@ -510,6 +510,7 @@ public sealed partial class RepositorioCorreo : IRepositorioCorreo
         var options = _dapperCrudEngine.CreateQuery();
         options.TableName = table;
         options.MapColumnAttributes = true;
+        options.EnableAudit = false; // Email values/provider messages must not enter generic SQL audit logs.
         options.DefaultAlias = defaultDbAlias;
         options.Filters = SanitizeValues(filters).ToDictionary(pair => pair.Key, pair => pair.Value!);
         options.Limit = pageSize;
@@ -527,6 +528,7 @@ public sealed partial class RepositorioCorreo : IRepositorioCorreo
         options.CampoParameterRegla = sanitizedValues.Keys.Select(CreateCampoParameterRegla).ToList();
         options.ReglasValidacionCampo = sanitizedValues.ToDictionary(pair => pair.Key, pair => pair.Value!);
         options.UseValidateCampos = false;
+        options.EnableAudit = false;
 
         if (filters is not null)
         {
@@ -662,44 +664,23 @@ public sealed partial class RepositorioCorreo : IRepositorioCorreo
             }
         };
 
-    private AppResponses<T> EngineFailure<T>(string method, string message, AppMeta meta, T data = default!)
+    private AppResponses<T> EngineFailure<T>(string method, string message, AppMeta meta, T data = default!, Exception? cause = null, int? engineCode = null)
     {
-        _logger.LogWarning("Email repository engine failure {Method} {ErrorCode} {MetaStatus} {RequestId}", method, "EMAIL_REPOSITORY_ENGINE_FAILURE", meta.Status, meta.RequestId);
-        return Failure("EMAIL_REPOSITORY_ENGINE_FAILURE", SanitizeMessage(message), data, meta, new object[]
-        {
-            new AppError
-            {
-                Type = "Technical",
-                Code = "EMAIL_REPOSITORY_ENGINE_FAILURE",
-                Message = SanitizeMessage(message),
-                UserMessage = "No fue posible completar la operacion de repositorio de correo."
-            }
-        });
+        _logger.LogWarning("Email repository failure requestId={RequestId} stage=repository operation={Operation} errorCode={ErrorCode} metaStatus=ERROR", meta.RequestId, method, "EMAIL_REPOSITORY_ENGINE_FAILURE");
+        return Failure("EMAIL_REPOSITORY_ENGINE_FAILURE", SanitizeMessage(message), data, meta,
+            [new EmailRepositoryDiagnostic { Type = "Technical", Code = "EMAIL_REPOSITORY_ENGINE_FAILURE", Message = SanitizeMessage(message), UserMessage = "No fue posible completar la operacion de repositorio de correo.", Cause = cause, Operation = method, EngineCode = engineCode }]);
     }
 
     private AppResponses<T> ExceptionFailure<T>(string method, Exception exception, long started, T data = default!)
     {
         var durationMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         var meta = BuildMeta(method, durationMs, "ERROR");
-        _logger.LogError(exception, "Email repository exception {Method} {ErrorCode} {MetaStatus} {RequestId}", method, "EMAIL_REPOSITORY_EXCEPTION", meta.Status, meta.RequestId);
-        return Failure("EMAIL_REPOSITORY_EXCEPTION", "No fue posible completar la operacion de repositorio de correo.", data, meta, new object[]
-        {
-            new AppError
-            {
-                Type = "Technical",
-                Code = "EMAIL_REPOSITORY_EXCEPTION",
-                Message = "Repository operation failed.",
-                UserMessage = "No fue posible completar la operacion de repositorio de correo."
-            }
-        });
+        _logger.LogError("Email repository failure requestId={RequestId} stage=repository operation={Operation} errorCode={ErrorCode} metaStatus=ERROR durationMs={DurationMs}", meta.RequestId, method, "EMAIL_REPOSITORY_EXCEPTION", durationMs);
+        return Failure("EMAIL_REPOSITORY_EXCEPTION", "No fue posible completar la operacion de repositorio de correo.", data, meta,
+            [new EmailRepositoryDiagnostic { Type = "Technical", Code = "EMAIL_REPOSITORY_EXCEPTION", Message = "Repository operation failed.", UserMessage = "No fue posible completar la operacion de repositorio de correo.", Cause = exception, Operation = method }]);
     }
 
-    private static string SanitizeMessage(string? message)
-    {
-        if (string.IsNullOrWhiteSpace(message)) return "Repository operation failed.";
-        var sanitized = message.Replace("\r", " ").Replace("\n", " ");
-        return sanitized.Length <= 300 ? sanitized : sanitized[..300];
-    }
+    private static string SanitizeMessage(string? message) => "Repository operation failed.";
 
     private static string GetCreatedBy(Dictionary<string, object?> values)
         => values.TryGetValue("created_by", out var createdBy) && createdBy is string text && !string.IsNullOrWhiteSpace(text)
