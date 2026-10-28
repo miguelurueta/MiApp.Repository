@@ -1,17 +1,15 @@
-﻿using MiApp.DTOs.DTOs.Utilidades;
+using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Email;
 
 namespace MiApp.Repository.Repositorio.Email;
 
 public interface IRepositorioCorreo
 {
+    Task<AppResponses<List<RaEmailConfiguracionEmpresa>>> ObtenerRemitentesEmpresaAsync(int idEmpresa, string? fromEmail, string defaultDbAlias, CancellationToken ct = default);
+    Task<AppResponses<int>> RegistrarDespachoAtomicoAsync(RaEmailOutbox outbox, RaEmailIdempotencia reservation, RaEmailEstado initialState, string defaultDbAlias, CancellationToken ct = default);
     Task<AppResponses<int>> RegistrarEnvioAtomicoAsync(RaEmailOutbox entity, string defaultDbAlias, CancellationToken cancellationToken = default);
-    Task<AppResponses<int>> RegistrarDespachoAtomicoAsync(RaEmailOutbox outbox, RaEmailIdempotencia idempotency,
-        RaEmailEstado initialState, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailOutbox?>> ObtenerEnvioPorIdempotenciaAsync(string idempotencyKey, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailProceso?>> ObtenerProcesoAsync(string codigoProceso, string defaultDbAlias, CancellationToken cancellationToken = default);
-    Task<AppResponses<List<RaEmailConfiguracionEmpresa>>> ObtenerRemitentesEmpresaAsync(int idEmpresa, string? fromEmail,
-        string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailProveedor?>> ObtenerProveedorAsync(string codigoProveedor, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailTipoEnvio?>> ObtenerTipoEnvioAsync(string codigoTipoEnvio, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailEstadoCatalogo?>> ObtenerEstadoCatalogoAsync(string codigoEstado, string defaultDbAlias, CancellationToken cancellationToken = default);
@@ -34,6 +32,9 @@ public interface IRepositorioCorreo
 
     Task<AppResponses<RaEmailOutbox?>> ObtenerOutboxPorMessageIdAsync(string messageId, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<RaEmailOutbox?>> ObtenerOutboxPorIdAsync(int idEmailOutbox, string defaultDbAlias, CancellationToken cancellationToken = default);
+    Task<AppResponses<bool>> ActualizarEstadoOutboxCondicionalAsync(RaEmailOutbox entity, string estadoEsperado, int intentoEsperado, string defaultDbAlias, CancellationToken cancellationToken = default);
+
+    Task<AppResponses<List<RaEmailOutbox>>> ObtenerOutboxPendientePublicacionAsync(int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<List<RaEmailOutbox>>> ObtenerOutboxPorRadicadoAsync(string numeroRadicado, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<List<RaEmailOutbox>>> ObtenerOutboxPorEntidadAsync(string codigoProceso, string entidadNegocio, string idEntidadNegocio, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default);
     Task<AppResponses<List<RaEmailOutbox>>> ObtenerOutboxPorCorrelationIdAsync(string correlationId, int page, int pageSize, string defaultDbAlias, CancellationToken cancellationToken = default);
