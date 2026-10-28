@@ -1,70 +1,54 @@
+using System.ComponentModel.DataAnnotations;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Email;
 using MiApp.Repository.DataAccess;
-using System.Diagnostics;
 
 namespace MiApp.Repository.Repositorio.Email;
 
 public sealed partial class RepositorioCorreo
 {
+    /// <summary>Confirma las tres entidades en una sola transaccion. No altera el registro legado de dos entidades.</summary>
     public async Task<AppResponses<int>> RegistrarDespachoAtomicoAsync(RaEmailOutbox outbox,
-        RaEmailIdempotencia idempotency, RaEmailEstado initialState, string defaultDbAlias,
-        CancellationToken cancellationToken = default)
+        RaEmailIdempotencia reservation, RaEmailEstado initialState, string defaultDbAlias, CancellationToken ct = default)
     {
-        if (outbox is null || idempotency is null || initialState is null)
-            return Failure<int>("EMAIL_REPOSITORY_ENTITY_REQUIRED", "Las entidades del despacho son obligatorias.");
-        var keyValidation = ValidateIdempotencyKey(idempotency.IdempotencyKey);
-        if (keyValidation is not null) return Failure<int>(keyValidation.Value.Code, keyValidation.Value.Message);
-        if (string.IsNullOrWhiteSpace(outbox.MessageId) || outbox.MessageId != idempotency.MessageId
-            || outbox.MessageId != initialState.MessageId
-            || string.IsNullOrWhiteSpace(outbox.CorrelationId) || outbox.CorrelationId != idempotency.CorrelationId
-            || outbox.CorrelationId != initialState.CorrelationId
-            || !string.Equals(outbox.IdempotencyKey?.Trim(), idempotency.IdempotencyKey?.Trim(), StringComparison.Ordinal))
-            return Failure<int>("EMAIL_DISPATCH_IDENTITY_MISMATCH", "Las identidades del despacho no son consistentes.");
-        if (!string.Equals(initialState.EstadoEnvio, "EN_COLA", StringComparison.Ordinal))
-            return Failure<int>("EMAIL_INITIAL_STATE_INVALID", "El estado inicial debe ser EN_COLA.");
-
-        var now = DateTime.UtcNow;
-        outbox.IdempotencyKey = idempotency.IdempotencyKey!.Trim();
-        outbox.CreatedAt = now;
-        idempotency.CreatedAt = now;
-        initialState.CreatedAt = now;
+        ct.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(defaultDbAlias) || outbox is null || reservation is null || initialState is null)
+            return Failure<int>("EMAIL_REQUEST_INVALID", "El despacho requiere tres entidades y un alias valido.");
+        foreach (var entity in new object[] { outbox, reservation, initialState })
+            if (!Validator.TryValidateObject(entity, new ValidationContext(entity), new List<ValidationResult>(), true))
+                return Failure<int>("EMAIL_REQUEST_INVALID", "El despacho contiene valores invalidos.");
+        if (ValidateIdempotencyKey(outbox.IdempotencyKey) is not null || reservation.IdempotencyKey != outbox.IdempotencyKey
+            || initialState.MessageId != outbox.MessageId || reservation.MessageId != outbox.MessageId
+            || initialState.CorrelationId != outbox.CorrelationId || reservation.CorrelationId != outbox.CorrelationId
+            || reservation.CodigoProceso != outbox.CodigoProceso || initialState.CodigoProceso != outbox.CodigoProceso
+            || reservation.EntidadNegocio != outbox.EntidadNegocio || initialState.EntidadNegocio != outbox.EntidadNegocio
+            || reservation.IdEntidadNegocio != outbox.IdEntidadNegocio || initialState.IdEntidadNegocio != outbox.IdEntidadNegocio
+            || reservation.NumeroRadicado != outbox.NumeroRadicado || initialState.NumeroRadicado != outbox.NumeroRadicado
+            || reservation.ReferenciaFuncional != outbox.ReferenciaFuncional || initialState.ReferenciaFuncional != outbox.ReferenciaFuncional
+            || initialState.EstadoEnvio != "EN_COLA" || outbox.EstadoEnvio != "EN_COLA"
+            || outbox.IdEmailOutbox != 0 || reservation.IdEmailOutbox is > 0 || initialState.IdEmailOutbox is > 0)
+            return Failure<int>("EMAIL_REQUEST_INVALID", "Las entidades del despacho no son consistentes.");
+        if (_dapperCrudEngine is not IDapperCrudDispatchTransactionEngine engine)
+            return Failure<int>("EMAIL_TRANSACTION_UNAVAILABLE", "La persistencia atomica de despacho no esta disponible.");
         var outboxValues = OutboxValues(outbox);
-        var idempotencyValues = IdempotenciaValues(idempotency);
+        var reservationValues = IdempotenciaValues(reservation);
         var stateValues = EstadoValues(initialState);
+        var now = DateTime.UtcNow;
         outboxValues["created_at"] = now;
-        idempotencyValues["created_at"] = now;
+        outboxValues["queued_at"] = now;
+        reservationValues["created_at"] = now;
         stateValues["created_at"] = now;
-        idempotencyValues.Remove("id_email_outbox");
-        stateValues.Remove("id_email_outbox");
-
-        var validation = ValidateEntity("RegistrarDespachoAtomico", defaultDbAlias, outbox, outboxValues, cancellationToken);
-        if (validation is not null) return Failure<int>(validation.Value.Code, validation.Value.Message);
-        validation = ValidateEntity("RegistrarDespachoAtomico", defaultDbAlias, idempotency, idempotencyValues, cancellationToken);
-        if (validation is not null) return Failure<int>(validation.Value.Code, validation.Value.Message);
-        validation = ValidateEntity("RegistrarDespachoAtomico", defaultDbAlias, initialState, stateValues, cancellationToken);
-        if (validation is not null) return Failure<int>(validation.Value.Code, validation.Value.Message);
-        if (_dapperCrudEngine is not IDapperCrudDispatchTransactionEngine transactionEngine)
-            return Failure<int>("EMAIL_TRANSACTION_UNAVAILABLE", "El motor no soporta el registro atomico del despacho.");
-
-        var started = Stopwatch.GetTimestamp();
-        using var activity = StartActivity("RegistrarDespachoAtomico", "ra_email_outbox", defaultDbAlias, outboxValues);
         try
         {
-            var result = await transactionEngine.InsertDispatchAtomicAsync(
+            var result = await engine.InsertDispatchAtomicAsync(
                 BuildWrite("ra_email_outbox", defaultDbAlias, outboxValues, null),
-                BuildWrite("ra_email_idempotencia", defaultDbAlias, idempotencyValues, null),
-                BuildWrite("ra_email_estado", defaultDbAlias, stateValues, null), cancellationToken);
-            if (result.Success && result.Data.SingleOrDefault() > 0)
-                return Success("RegistrarDespachoAtomico", result.Data.Single(), "Despacho registrado en cola.");
-            return result.ErrorCode switch
-            {
-                409 => Failure<int>("EMAIL_IDEMPOTENCY_DUPLICATE", "La clave de idempotencia ya fue registrada."),
-                412 => Failure<int>("EMAIL_SCHEMA_INVALID", "Se requieren tablas InnoDB y un indice UNIQUE completo de idempotencia."),
-                _ => Failure<int>("EMAIL_TRANSACTION_FAILED", "No fue posible registrar el despacho de forma atomica.")
-            };
+                BuildWrite("ra_email_idempotencia", defaultDbAlias, reservationValues, null),
+                BuildWrite("ra_email_estado", defaultDbAlias, stateValues, null), ct);
+            if (result.Success) return Success("RegistrarDespachoAtomico", result.Data.Single(), "Despacho registrado.");
+            return Failure<int>(result.ErrorCode == 409 ? "EMAIL_IDEMPOTENCY_DUPLICATE" : "EMAIL_TRANSACTION_FAILED",
+                "No fue posible registrar el despacho atomico.", errors: [new EmailRepositoryDiagnostic { Type = "Technical", Code = result.ErrorCode == 409 ? "EMAIL_IDEMPOTENCY_DUPLICATE" : "EMAIL_TRANSACTION_FAILED", Message = "No fue posible registrar el despacho atomico.", UserMessage = "No fue posible registrar el despacho atomico.", Cause = result.Cause, EngineCode = result.ErrorCode, Operation = "RegistrarDespachoAtomicoAsync" }]);
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception exception) { return ExceptionFailure("RegistrarDespachoAtomico", exception, started, 0); }
+        catch (Exception exception) { return Failure<int>("EMAIL_TRANSACTION_FAILED", "No fue posible registrar el despacho atomico.", errors: [new EmailRepositoryDiagnostic { Type = "Technical", Code = "EMAIL_TRANSACTION_FAILED", Message = "No fue posible registrar el despacho atomico.", UserMessage = "No fue posible registrar el despacho atomico.", Cause = exception, Operation = "RegistrarDespachoAtomicoAsync" }]); }
     }
 }

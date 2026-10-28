@@ -56,7 +56,7 @@ public sealed partial class RepositorioCorreo
         string defaultDbAlias, CancellationToken cancellationToken = default)
     {
         var reserved = await ObtenerIdempotenciaAsync(idempotencyKey, defaultDbAlias, cancellationToken);
-        if (!reserved.success) return Failure<RaEmailOutbox?>("EMAIL_IDEMPOTENCY_QUERY_FAILED", reserved.message, errors: reserved.errors);
+        if (!reserved.success) return Failure<RaEmailOutbox?>("EMAIL_IDEMPOTENCY_QUERY_FAILED", reserved.message, meta: reserved.meta, errors: reserved.errors);
         if (reserved.data is null) return Success<RaEmailOutbox?>("ObtenerEnvioPorIdempotencia", null, "Clave disponible.");
         if (reserved.data.IdEmailOutbox is not > 0)
             return Failure<RaEmailOutbox?>("EMAIL_IDEMPOTENCY_ORPHAN", "La clave esta reservada pero no tiene un envio asociado.");

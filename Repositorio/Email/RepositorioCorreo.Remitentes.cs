@@ -5,35 +5,18 @@ namespace MiApp.Repository.Repositorio.Email;
 
 public sealed partial class RepositorioCorreo
 {
-    public Task<AppResponses<List<RaEmailConfiguracionEmpresa>>> ObtenerRemitentesEmpresaAsync(
-        int idEmpresa,
-        string? fromEmail,
-        string defaultDbAlias,
-        CancellationToken cancellationToken = default)
+    /// <summary>Devuelve hasta dos remitentes activos para detectar seleccion ambigua.</summary>
+    public async Task<AppResponses<List<RaEmailConfiguracionEmpresa>>> ObtenerRemitentesEmpresaAsync(
+        int idEmpresa, string? fromEmail, string defaultDbAlias, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (idEmpresa <= 0)
-            return Task.FromResult(Failure<List<RaEmailConfiguracionEmpresa>>(
-                "EMAIL_COMPANY_REQUIRED",
-                "La empresa es obligatoria.",
-                []));
-
-        var filters = new Dictionary<string, object?>
-        {
-            ["id_empresa"] = idEmpresa,
-            ["estado"] = 1
-        };
-        if (!string.IsNullOrWhiteSpace(fromEmail))
-            filters["from_email"] = fromEmail.Trim().ToLowerInvariant();
-
-        // Dos filas bastan para distinguir configuracion unica de ambigua.
-        return QueryListAsync<RaEmailConfiguracionEmpresa>(
-            "ObtenerRemitentesEmpresa",
-            "ra_email_configuracion_empresa",
-            defaultDbAlias,
-            filters,
-            1,
-            2,
-            cancellationToken,
-            new[] { "from_email ASC" });
+            return Failure<List<RaEmailConfiguracionEmpresa>>("EMAIL_EMPRESA_REQUIRED", "El contexto de empresa es obligatorio.");
+        var filters = new Dictionary<string, object?> { ["id_empresa"] = idEmpresa, ["estado"] = 1 };
+        if (!string.IsNullOrWhiteSpace(fromEmail)) filters["from_email"] = fromEmail.Trim();
+        var result = await QueryListAsync<RaEmailConfiguracionEmpresa>("ObtenerRemitentesEmpresa", "ra_email_configuracion_empresa",
+            defaultDbAlias, filters, 1, 2, ct, new[] { "id_email_configuracion_empresa ASC" });
+        ct.ThrowIfCancellationRequested();
+        return result;
     }
 }
