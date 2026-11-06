@@ -2,7 +2,28 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
     public interface IRegistroGeneralBuilder
     {
+        /// <summary>Conserva el contrato Build de consumidores existentes y delega en la construccion descriptiva del registro.</summary>
+        /// <param name="idPlantilla">Identificador de la plantilla backend del registro.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="nombrePlantilla">Nombre validado de la tabla de la plantilla.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado en la transaccion de alta.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras definitivo generado para el registro.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
         RegistroGeneralBuildResult Build(
+            int idPlantilla,
+            int idRadicadoPlantilla,
+            string nombrePlantilla,
+            string consecutivoRadTexto,
+            string consecutivoCodBarraTexto);
+
+        /// <summary>Construye el registro general inicial con su marcador independiente del estado Workflow.</summary>
+        /// <param name="idPlantilla">Identificador de la plantilla backend del registro.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="nombrePlantilla">Nombre validado de la tabla de la plantilla.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado en la transaccion de alta.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras definitivo generado para el registro.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
+        RegistroGeneralBuildResult ConstruirRegistroGeneral(
             int idPlantilla,
             int idRadicadoPlantilla,
             string nombrePlantilla,
@@ -12,7 +33,29 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
     public sealed class RegistroGeneralBuilder : IRegistroGeneralBuilder
     {
+        /// <summary>Conserva el contrato Build de consumidores existentes y delega en la construccion descriptiva del registro.</summary>
+        /// <param name="idPlantilla">Identificador de la plantilla backend del registro.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="nombrePlantilla">Nombre validado de la tabla de la plantilla.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado en la transaccion de alta.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras definitivo generado para el registro.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
         public RegistroGeneralBuildResult Build(
+            int idPlantilla,
+            int idRadicadoPlantilla,
+            string nombrePlantilla,
+            string consecutivoRadTexto,
+            string consecutivoCodBarraTexto)
+            => ConstruirRegistroGeneral(idPlantilla, idRadicadoPlantilla, nombrePlantilla, consecutivoRadTexto, consecutivoCodBarraTexto);
+
+        /// <summary>Construye el registro general inicial con su marcador independiente del estado Workflow.</summary>
+        /// <param name="idPlantilla">Identificador de la plantilla backend del registro.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="nombrePlantilla">Nombre validado de la tabla de la plantilla.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado en la transaccion de alta.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras definitivo generado para el registro.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
+        public RegistroGeneralBuildResult ConstruirRegistroGeneral(
             int idPlantilla,
             int idRadicadoPlantilla,
             string nombrePlantilla,
@@ -28,7 +71,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     new(nombrePlantilla, "nombre_plantilla", "Nombre_Plantilla", "nombre_plantilla_radicado", "Nombre_plantilla_radicado"),
                     new(consecutivoRadTexto, "consecutivo", "Consecutivo_Rad"),
                     new(consecutivoCodBarraTexto, "codbarra", "Consecutivo_CodBarra"),
-                    new(1, "flag_flow", "Flag_Flow")
+                    new(0, "flag_flow", "Flag_Flow")
                 };
 
                 return new RegistroGeneralBuildResult(campos);

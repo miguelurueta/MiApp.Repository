@@ -7,7 +7,31 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
     public interface IRegistroPlantillaBuilder
     {
+        /// <summary>Conserva el contrato Build de consumidores existentes y delega en la construccion descriptiva del registro.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="camposDinamicosPlantilla">Metadata de campos de la plantilla autorizada por el servidor.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado en la transaccion de alta.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras definitivo generado para el registro.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
         RegistroPlantillaBuildResult Build(
+            RegistrarRadicacionEntranteRequestDto request,
+            IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
+            ParametrosRadicadosDto parametrosBackendResult,
+            int idUsuarioRadicador,
+            string consecutivoRadTexto,
+            string consecutivoCodBarraTexto);
+
+        /// <summary>Construye columnas y valores del documento respetando las fuentes backend, el marcador de modalidad y la fecha documental.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="camposDinamicosPlantilla">Metadata de campos de la plantilla autorizada por el servidor.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado en la transaccion de alta.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras definitivo generado para el registro.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
+        RegistroPlantillaBuildResult ConstruirRegistroPlantilla(
             RegistrarRadicacionEntranteRequestDto request,
             IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
             ParametrosRadicadosDto parametrosBackendResult,
@@ -55,7 +79,32 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             "IdTipoRadicado"
         ];
 
+        /// <summary>Conserva el contrato Build de consumidores existentes y delega en la construccion descriptiva del registro.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="camposDinamicosPlantilla">Metadata de campos de la plantilla autorizada por el servidor.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado en la transaccion de alta.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras definitivo generado para el registro.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
         public RegistroPlantillaBuildResult Build(
+            RegistrarRadicacionEntranteRequestDto request,
+            IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
+            ParametrosRadicadosDto parametrosBackendResult,
+            int idUsuarioRadicador,
+            string consecutivoRadTexto,
+            string consecutivoCodBarraTexto)
+            => ConstruirRegistroPlantilla(request, camposDinamicosPlantilla, parametrosBackendResult, idUsuarioRadicador, consecutivoRadTexto, consecutivoCodBarraTexto);
+
+        /// <summary>Construye columnas y valores del documento respetando las fuentes backend, el marcador de modalidad y la fecha documental.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="camposDinamicosPlantilla">Metadata de campos de la plantilla autorizada por el servidor.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado en la transaccion de alta.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras definitivo generado para el registro.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
+        public RegistroPlantillaBuildResult ConstruirRegistroPlantilla(
             RegistrarRadicacionEntranteRequestDto request,
             IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
             ParametrosRadicadosDto parametrosBackendResult,
@@ -96,11 +145,15 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 AddColumn("System_Plantilla_Radicado_id_Plantilla", request.IdPlantilla);
                 AddColumn("Consecutivo_Rad", values.ConsecutivoRadTexto);
                 AddColumn("Consecutivo_CodBarra", values.ConsecutivoCodBarraTexto);
-                AddColumn("Fecha_Radicado", DateTime.UtcNow);
-                AddColumn("Fecha_Documento", DateTime.UtcNow.Date);
+                var fechaOperativa = ValoresInternosAltaRadicacion.ObtenerFechaOperativa(parametrosBackendResult);
+                AddColumn("Fecha_Radicado", fechaOperativa);
+                var fechaDocumento = request.Campos.FirstOrDefault(c =>
+                    string.Equals(c.NombreCampo, "Fecha_Documento", StringComparison.OrdinalIgnoreCase))?.Valor;
+                AddColumn("Fecha_Documento", DateTime.TryParse(fechaDocumento, out var fechaDocumental)
+                    ? fechaDocumental.Date : fechaOperativa.Date);
                 AddColumn("Descripcion_Documento", values.DescripcionDocumento);
                 AddColumn("Numero_Folios", values.NumeroFolios);
-                AddColumn("Flag_Flow", 1);
+                AddColumn("Flag_Flow", ValoresInternosAltaRadicacion.ObtenerMarcadorInicialPlantilla(parametrosBackendResult));
                 AddColumn("Estado_Radicado", 1);
                 AddColumn("Destinatario_Cor", values.DestinatarioNombre);
                 AddColumn("Remitente_Cor", values.RemitenteTexto);

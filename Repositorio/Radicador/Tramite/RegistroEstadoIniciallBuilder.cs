@@ -5,7 +5,34 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
     public interface IRegistroEstadoIniciallBuilder
     {
+        /// <summary>Conserva el contrato Build de consumidores existentes y delega en la construccion descriptiva del registro.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="plantilla">Configuracion persistida de la plantilla de Radicacion.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="consecutivo">Numero consecutivo generado para el alta.</param>
+        /// <param name="consecutivoRadicadoTexto">Consecutivo completo generado para el documento.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
         RegistroEstadoIniciallBuildResult Build(
+            RegistrarRadicacionEntranteRequestDto request,
+            ParametrosRadicadosDto parametrosBackendResult,
+            SystemPlantillaRadicado plantilla,
+            int idUsuarioRadicador,
+            int idRadicadoPlantilla,
+            int consecutivo,
+            string consecutivoRadicadoTexto);
+
+        /// <summary>Construye el estado activo inicial de Radicacion con radicador y fecha operativa backend.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="plantilla">Configuracion persistida de la plantilla de Radicacion.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="consecutivo">Numero consecutivo generado para el alta.</param>
+        /// <param name="consecutivoRadicadoTexto">Consecutivo completo generado para el documento.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
+        RegistroEstadoIniciallBuildResult ConstruirEstadoInicialRadicacion(
             RegistrarRadicacionEntranteRequestDto request,
             ParametrosRadicadosDto parametrosBackendResult,
             SystemPlantillaRadicado plantilla,
@@ -17,7 +44,35 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
     public sealed class RegistroEstadoIniciallBuilder : IRegistroEstadoIniciallBuilder
     {
+        /// <summary>Conserva el contrato Build de consumidores existentes y delega en la construccion descriptiva del registro.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="plantilla">Configuracion persistida de la plantilla de Radicacion.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="consecutivo">Numero consecutivo generado para el alta.</param>
+        /// <param name="consecutivoRadicadoTexto">Consecutivo completo generado para el documento.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
         public RegistroEstadoIniciallBuildResult Build(
+            RegistrarRadicacionEntranteRequestDto request,
+            ParametrosRadicadosDto parametrosBackendResult,
+            SystemPlantillaRadicado plantilla,
+            int idUsuarioRadicador,
+            int idRadicadoPlantilla,
+            int consecutivo,
+            string consecutivoRadicadoTexto)
+            => ConstruirEstadoInicialRadicacion(request, parametrosBackendResult, plantilla, idUsuarioRadicador, idRadicadoPlantilla, consecutivo, consecutivoRadicadoTexto);
+
+        /// <summary>Construye el estado activo inicial de Radicacion con radicador y fecha operativa backend.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="plantilla">Configuracion persistida de la plantilla de Radicacion.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="consecutivo">Numero consecutivo generado para el alta.</param>
+        /// <param name="consecutivoRadicadoTexto">Consecutivo completo generado para el documento.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
+        public RegistroEstadoIniciallBuildResult ConstruirEstadoInicialRadicacion(
             RegistrarRadicacionEntranteRequestDto request,
             ParametrosRadicadosDto parametrosBackendResult,
             SystemPlantillaRadicado plantilla,
@@ -30,7 +85,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             {
                 var remitDestInternoId = GetRemitDestInternoId(request);
                 var tipoDocEntrante = ResolveTipoDocEntrante(request, parametrosBackendResult);
-                var now = DateTime.UtcNow;
+                var now = ValoresInternosAltaRadicacion.ObtenerFechaOperativa(parametrosBackendResult);
 
                 var campos = new List<RegistroEstadoIniciallCampo>
                 {
@@ -38,7 +93,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     new(idRadicadoPlantilla, "id_radicado", "id_radicado_plantilla"),
                     new(consecutivoRadicadoTexto, "consecutivo_radicado"),
                     new(consecutivo, "consecutivo"),
-                    new(now, "fecha_registro", "fecha_registro_utc"),
+                    new(now, "fecha_registro"),
+                    new(now.ToUniversalTime(), "fecha_registro_utc"),
                     new(0, "estado"),
                     new(GetRemitenteTexto(request), "remitente"),
                     new(idUsuarioRadicador, "id_usuario_radicado", "id_usuario"),
