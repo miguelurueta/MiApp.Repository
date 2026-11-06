@@ -13,6 +13,19 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
     public interface IRegistrarRadicacionEntranteRepository
     {
+        /// <summary>Registra el documento conservando AppResponses y el contrato de consumidores anteriores ante fallos.</summary>
+        /// <param name="request">Solicitud canonica del documento que se registra.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestion autenticado de la operacion.</param>
+        /// <param name="defaultDbAlias">Alias DA resuelto desde el contexto autenticado.</param>
+        /// <param name="ipUsuario">Origen de la operacion para auditoria.</param>
+        /// <param name="tipoModuloRadicacion">Modalidad de respaldo cuando no hay configuracion backend.</param>
+        /// <param name="moduloRegistro">Modulo tecnico de auditoria de Radicacion.</param>
+        /// <param name="estructuraPlantilla">Configuracion persistida de la plantilla backend.</param>
+        /// <param name="camposDinamicosPlantilla">Campos autorizados de la plantilla documental.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion e instante operativo resueltos en servidor.</param>
+        /// <param name="citaEstructuraTipoDoEntrante">Configuracion canonica del tramite seleccionado.</param>
+        /// <returns>Identificador o resultado funcional del registro, conforme al contrato de esta etapa.</returns>
         Task<AppResponses<RegistrarRadicacionEntranteResponseDto>> RegistrarRadicacionEntranteAsync(
             RegistrarRadicacionEntranteRequestDto request,
             int idUsuarioRadicador,
@@ -27,7 +40,32 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             TipoDocEntrante citaEstructuraTipoDoEntrante);
     }
 
-    public sealed class RegistrarRadicacionEntranteRepository : IRegistrarRadicacionEntranteRepository
+    /// <summary>Extiende el alta existente con diagnóstico interno sin cambiar el contrato de consumidores anteriores.</summary>
+    public interface IRegistrarRadicacionEntranteConDiagnostico : IRegistrarRadicacionEntranteRepository
+    {
+        /// <summary>Registra el alta conservando la respuesta funcional y la causa interna en un contexto independiente.</summary>
+        /// <param name="request">Solicitud canónica del documento que se registra.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestión autenticado que origina el alta.</param>
+        /// <param name="defaultDbAlias">Alias DA del contexto de autenticación.</param>
+        /// <param name="ipUsuario">Origen de la operación para auditoría de dominio.</param>
+        /// <param name="tipoModuloRadicacion">Modalidad recibida, usada como respaldo cuando falta la configuración backend.</param>
+        /// <param name="moduloRegistro">Módulo técnico de auditoría de Radicación.</param>
+        /// <param name="estructuraPlantilla">Configuración y tabla de la plantilla backend.</param>
+        /// <param name="camposDinamicosPlantilla">Campos permitidos para la escritura documental.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuración e instante operativo resueltos en servidor.</param>
+        /// <param name="citaEstructuraTipoDoEntrante">Configuración canónica del trámite.</param>
+        /// <param name="diagnosticoPersistencia">Canal interno de causa principal y limpieza; nunca se serializa al cliente.</param>
+        /// <returns>Resultado funcional del alta; el contexto conserva la causa disponible incluso cuando se devuelve fallo.</returns>
+        Task<AppResponses<RegistrarRadicacionEntranteResponseDto>> RegistrarRadicacionEntranteConDiagnosticoAsync(
+            RegistrarRadicacionEntranteRequestDto request, int idUsuarioRadicador, int idUsuarioGestion,
+            string defaultDbAlias, string ipUsuario, int tipoModuloRadicacion, string moduloRegistro,
+            SystemPlantillaRadicado estructuraPlantilla, IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
+            ParametrosRadicadosDto parametrosBackendResult, TipoDocEntrante citaEstructuraTipoDoEntrante,
+            DatabaseOperationDiagnostics diagnosticoPersistencia);
+    }
+
+    public sealed partial class RegistrarRadicacionEntranteRepository : IRegistrarRadicacionEntranteConDiagnostico
     {
         private readonly IDbConnectionFactory _dbConnectionFactory;
         private readonly IRegistroPlantillaBuilder _registroPlantillaBuilder;
@@ -67,6 +105,19 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             _registroRadicacionPolicyService = registroRadicacionPolicyService;
         }
 
+        /// <summary>Registra el documento conservando AppResponses y el contrato de consumidores anteriores ante fallos.</summary>
+        /// <param name="request">Solicitud canonica del documento que se registra.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestion autenticado de la operacion.</param>
+        /// <param name="defaultDbAlias">Alias DA resuelto desde el contexto autenticado.</param>
+        /// <param name="ipUsuario">Origen de la operacion para auditoria.</param>
+        /// <param name="tipoModuloRadicacion">Modalidad de respaldo cuando no hay configuracion backend.</param>
+        /// <param name="moduloRegistro">Modulo tecnico de auditoria de Radicacion.</param>
+        /// <param name="estructuraPlantilla">Configuracion persistida de la plantilla backend.</param>
+        /// <param name="camposDinamicosPlantilla">Campos autorizados de la plantilla documental.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion e instante operativo resueltos en servidor.</param>
+        /// <param name="citaEstructuraTipoDoEntrante">Configuracion canonica del tramite seleccionado.</param>
+        /// <returns>Identificador o resultado funcional del registro, conforme al contrato de esta etapa.</returns>
         public async Task<AppResponses<RegistrarRadicacionEntranteResponseDto>> RegistrarRadicacionEntranteAsync(
             RegistrarRadicacionEntranteRequestDto request,
             int idUsuarioRadicador,
@@ -79,6 +130,34 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
             ParametrosRadicadosDto parametrosBackendResult,
             TipoDocEntrante citaEstructuraTipoDoEntrante)
+        {
+            var diagnostico = new DatabaseOperationDiagnostics();
+            var resultado = await RegistrarRadicacionEntranteConDiagnosticoAsync(request, idUsuarioRadicador,
+                idUsuarioGestion, defaultDbAlias, ipUsuario, tipoModuloRadicacion, moduloRegistro, estructuraPlantilla,
+                camposDinamicosPlantilla, parametrosBackendResult, citaEstructuraTipoDoEntrante, diagnostico);
+            return diagnostico.Failed ? CrearRespuestaFalloPersistencia(diagnostico.Operation) : resultado;
+        }
+
+        /// <summary>Registra el alta conservando la respuesta funcional y la causa interna en un contexto independiente.</summary>
+        /// <param name="request">Solicitud canónica del documento que se registra.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestión autenticado que origina el alta.</param>
+        /// <param name="defaultDbAlias">Alias DA del contexto de autenticación.</param>
+        /// <param name="ipUsuario">Origen de la operación para auditoría de dominio.</param>
+        /// <param name="tipoModuloRadicacion">Modalidad recibida, usada como respaldo cuando falta la configuración backend.</param>
+        /// <param name="moduloRegistro">Módulo técnico de auditoría de Radicación.</param>
+        /// <param name="estructuraPlantilla">Configuración y tabla de la plantilla backend.</param>
+        /// <param name="camposDinamicosPlantilla">Campos permitidos para la escritura documental.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuración e instante operativo resueltos en servidor.</param>
+        /// <param name="citaEstructuraTipoDoEntrante">Configuración canónica del trámite.</param>
+        /// <param name="diagnosticoPersistencia">Canal interno de causa principal y limpieza; nunca se serializa al cliente.</param>
+        /// <returns>Resultado funcional del alta; el contexto conserva la causa disponible incluso cuando se devuelve fallo.</returns>
+        public async Task<AppResponses<RegistrarRadicacionEntranteResponseDto>> RegistrarRadicacionEntranteConDiagnosticoAsync(
+            RegistrarRadicacionEntranteRequestDto request, int idUsuarioRadicador, int idUsuarioGestion,
+            string defaultDbAlias, string ipUsuario, int tipoModuloRadicacion, string moduloRegistro,
+            SystemPlantillaRadicado estructuraPlantilla, IReadOnlyCollection<DetallePlantillaRadicado> camposDinamicosPlantilla,
+            ParametrosRadicadosDto parametrosBackendResult, TipoDocEntrante citaEstructuraTipoDoEntrante,
+            DatabaseOperationDiagnostics diagnosticoPersistencia)
         {
             if (string.IsNullOrWhiteSpace(defaultDbAlias))
             {
@@ -135,6 +214,13 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
             try
             {
+                request.tipoModuloRadicacion = tipoModuloRadicacion;
+                parametrosBackendResult.TipoDocEntrante.ExtraParametros.TryAdd("FechaOperativaRadicacion", DateTime.Now);
+                parametrosBackendResult.TipoDocEntrante.ExtraParametros["TipoModuloEnvioCanonico"] =
+                    citaEstructuraTipoDoEntrante.util_tipo_modulo_envio > 0 ? citaEstructuraTipoDoEntrante.util_tipo_modulo_envio : tipoModuloRadicacion;
+                parametrosBackendResult.TipoDocEntrante.ExtraParametros["TipoModuloEnvioBackend"] = citaEstructuraTipoDoEntrante.util_tipo_modulo_envio;
+                parametrosBackendResult.TipoDocEntrante.FlowTipo = citaEstructuraTipoDoEntrante.flow_tipo;
+                parametrosBackendResult.TipoDocEntrante.RequiereRespuesta = citaEstructuraTipoDoEntrante.requiere_respuesta;
                 var nombreTablaPlantilla = ResolvePlantillaTableName(estructuraPlantilla.Nombre_Plantilla_Radicado);
                 async Task ExecuteQAsync(string q, Func<Task> action)
                 {
@@ -162,20 +248,39 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     }
                 }
 
+                var decision = _registroRadicacionPolicyService.Evaluate(request, citaEstructuraTipoDoEntrante);
                 conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias);
                 trans = conn.BeginTransaction();
-
                 var secuencia = await ExecuteQWithResultAsync("Q01", () => ExecuteQ01LockConsecutivoAsync(conn, trans, request.IdPlantilla));
+                qEnEjecucion = "ACTIVO";
+                if (decision.EjecutaQ08 && await ExclusionActivoRadicacion.BloquearPlantillaYConsultarActivoAsync(
+                    conn, trans, request.IdPlantilla, idUsuarioRadicador))
+                {
+                    trans.Rollback();
+                    const string mensaje = "Finaliza o envia a pendiente el radicado activo antes de iniciar una nueva radicacion.";
+                    return new AppResponses<RegistrarRadicacionEntranteResponseDto>
+                    {
+                        success = false, message = mensaje, data = null!,
+                        errors = [new AppError { Code = "RADICACION_REGISTRO_ACTIVE_EXISTS", UserMessage = mensaje,
+                            Message = mensaje, Type = "Validation", Field = "estado" }],
+                        meta = new AppMeta { Status = "ERROR", Metadata = new Dictionary<string, object?>
+                        {
+                            ["Stage"] = "validation", ["Operation"] = "validar-activo-radicacion",
+                            ["TechnicalCode"] = "RADICACION_ACTIVO_EXISTENTE",
+                            ["TechnicalDetail"] = "Existe al menos un estado activo del mismo radicador y plantilla."
+                        }}
+                    };
+                }
+
                 var nuevoConsecutivo = secuencia.ConsecutivoRad + 1;
                 var nuevoConsecutivoCodBarra = secuencia.ConsecutivoCodBarra + 1;
                 var idAreaRadicado = ResolveIdAreaRemitDestInterno(request, parametrosBackendResult);
                 var consecutivoRadicadoTexto = SolicitaCuerpoRadicado(idAreaRadicado, request.IdPlantilla, nuevoConsecutivo.ToString());
                 var consecutivoCodBarraTexto = SolicitaCuerpoRadicado(idAreaRadicado, request.IdPlantilla, nuevoConsecutivoCodBarra.ToString());
                 request.tipoModuloRadicacion = tipoModuloRadicacion;
-                var decision = _registroRadicacionPolicyService.Evaluate(request, citaEstructuraTipoDoEntrante);
 
                 await ExecuteQAsync("Q02", () => ExecuteQ02UpdateConsecutivoAsync(conn, trans, request.IdPlantilla, nuevoConsecutivo, nuevoConsecutivoCodBarra));
-                var idRadicadoPlantilla = await ExecuteQWithResultAsync("Q03", () => ExecuteQ03InsertPlantillaAsync(
+                var idRadicadoPlantilla = await ExecuteQWithResultAsync("Q03", () => InsertarRegistroPlantillaAsync(
                     conn,
                     trans,
                     nombreTablaPlantilla,
@@ -185,8 +290,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     idUsuarioRadicador,
                     consecutivoRadicadoTexto,
                     consecutivoCodBarraTexto));
-                await ExecuteQAsync("Q04", () => ExecuteQ04InsertRelacionesAsync(conn, trans, request, idRadicadoPlantilla, nuevoConsecutivo));
-                await ExecuteQAsync("Q05", () => ExecuteQ05InsertRegistroGeneralAsync(
+                await ExecuteQAsync("Q04", () => InsertarRelacionesRadicadosAsync(conn, trans, request, idRadicadoPlantilla, consecutivoRadicadoTexto));
+                await ExecuteQAsync("Q05", () => InsertarRegistroGeneralAsync(
                     conn,
                     trans,
                     request.IdPlantilla,
@@ -197,7 +302,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 var idRespuesta = 0;
                 if (decision.EjecutaQ06Q07)
                 {
-                    idRespuesta = await ExecuteQWithResultAsync("Q06", () => ExecuteQ06InsertSolicitudRespuestaAsync(
+                    idRespuesta = await ExecuteQWithResultAsync("Q06", () => InsertarSolicitudRespuestaAsync(
                         conn,
                         trans,
                         request,
@@ -206,7 +311,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         idUsuarioGestion,
                         idRadicadoPlantilla,
                         consecutivoRadicadoTexto));
-                    await ExecuteQAsync("Q07", () => ExecuteQ07InsertLogRespuestaAsync(
+                    await ExecuteQAsync("Q07", () => InsertarAuditoriaInicialRespuestaAsync(
                         conn,
                         trans,
                         idRespuesta,
@@ -214,12 +319,15 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         idUsuarioGestion,
                         ipUsuario,
                         moduloRegistro,
-                        parametrosBackendResult.RemitDestInterno.Login_Usuario));
+                        parametrosBackendResult.RemitDestInterno.Login_Usuario,
+                        ValoresInternosAltaRadicacion.ObtenerFechaOperativa(parametrosBackendResult),
+                        consecutivoRadicadoTexto,
+                        nombreTablaPlantilla));
                 }
                 var idEstadoRadicado = 0;
                 if (decision.EjecutaQ08)
                 {
-                    idEstadoRadicado = await ExecuteQWithResultAsync("Q08", () => ExecuteQ08InsertEstadoInicialAsync(
+                    idEstadoRadicado = await ExecuteQWithResultAsync("Q08", () => InsertarEstadoInicialRadicacionAsync(
                         conn,
                         trans,
                         request,
@@ -236,7 +344,9 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     await ExecuteQAsync("Q09", () => ExecuteQ09InsertPqrAsync(conn, trans, request, idUsuarioRadicador, idRadicadoPlantilla, nuevoConsecutivo));
                 }
 
+                diagnosticoPersistencia.AttemptCommit();
                 trans.Commit();
+                diagnosticoPersistencia.ConfirmCommit();
 
                 return new AppResponses<RegistrarRadicacionEntranteResponseDto>
                 {
@@ -270,31 +380,32 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             catch (Exception ex)
             {
-                try { trans?.Rollback(); } catch { }
-                var errorCode = $"RAD_TXN_{qEnEjecucion}";
-                var errorContext = $"ctx[idPlantilla={request?.IdPlantilla ?? 0},idUsuarioGestion={idUsuarioGestion},q={qEnEjecucion}]";
-
-                return new AppResponses<RegistrarRadicacionEntranteResponseDto>
-                {
-                    success = false,
-                    message = $"Fallo transaccional {errorCode} {errorContext}",
-                    errors =
-                    [
-                        new AppError
-                        {
-                            Field = errorCode,
-                            Message = $"{errorContext}: {ex.Message}",
-                            Type = "Technical"
-                        }
-                    ],
-                    data = null!
-                };
+                diagnosticoPersistencia.Capture(qEnEjecucion, ex);
+                try { trans?.Rollback(); }
+                catch (Exception secundaria) { diagnosticoPersistencia.CaptureSecondary("rollback-radicacion", secundaria); }
+                return CrearRespuestaFalloPersistencia(qEnEjecucion);
             }
             finally
             {
-                trans?.Dispose();
-                conn?.Dispose();
+                try { trans?.Dispose(); }
+                catch (Exception secundaria) { diagnosticoPersistencia.CaptureSecondary("dispose-transaction-radicacion", secundaria); }
+                try { conn?.Dispose(); }
+                catch (Exception secundaria) { diagnosticoPersistencia.CaptureSecondary("dispose-connection-radicacion", secundaria); }
             }
+        }
+
+        /// <summary>Conserva el fallo funcional del repositorio anterior sin incluir mensajes ni datos del proveedor.</summary>
+        /// <param name="paso">Etapa interna capturada en el alta transaccional.</param>
+        /// <returns>Respuesta fallida con código y mensaje controlados de la etapa.</returns>
+        private static AppResponses<RegistrarRadicacionEntranteResponseDto> CrearRespuestaFalloPersistencia(string paso)
+        {
+            var codigo = "RAD_TXN_" + paso;
+            var mensaje = "Fallo transaccional " + codigo;
+            return new AppResponses<RegistrarRadicacionEntranteResponseDto>
+            {
+                success = false, message = mensaje, data = null!,
+                errors = [new AppError { Code = codigo, Field = codigo, Message = mensaje, UserMessage = "No fue posible completar el registro de radicacion.", Type = "Technical" }]
+            };
         }
         /// <summary>
         /// Retrieves and locks the current consecutive numbers for the specified plantilla within a database
@@ -372,22 +483,18 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 throw new InvalidOperationException($"ExecuteQ02UpdateConsecutivoAsync fallo: {ex.Message}", ex);
             }
         }
-        /// <summary>
-        /// Registra el radicado en la tabla específica de la plantilla. El método es dinámico y
-        /// adapta las columnas y parámetros según la configuración de la plantilla y los campos recibidos en el request. Se espera que el builder retorne un conjunto de columnas compatibles con la tabla destino, pero se maneja el caso donde no se detecten columnas para evitar errores de SQL. Además, se captura cualquier
-        /// excepción durante la ejecución para proporcionar un mensaje claro del error ocurrido.
-        /// </summary>
-        /// <param name="conn"></param>
-        /// <param name="trans"></param>
-        /// <param name="tablaPlantilla"></param>
-        /// <param name="request"></param>
-        /// <param name="camposDinamicosPlantilla"></param>
-        /// <param name="idUsuarioRadicador"></param>
-        /// <param name="consecutivoRad"></param>
-        /// <param name="consecutivoCodBarra"></param>
-        /// <returns></returns>
-        /// <exception cref="InvalidOperationException"></exception>
-        private async Task<int> ExecuteQ03InsertPlantillaAsync(
+        /// <summary>Ejecuta la escritura transaccional InsertarRegistroPlantilla con campos y valores permitidos de Radicacion.</summary>
+        /// <param name="conn">Conexion DA abierta de la transaccion del alta.</param>
+        /// <param name="trans">Transaccion DA que confirma o revierte la escritura.</param>
+        /// <param name="tablaPlantilla">Nombre validado de la tabla de la plantilla.</param>
+        /// <param name="request">Solicitud canonica del documento que se registra.</param>
+        /// <param name="camposDinamicosPlantilla">Campos autorizados de la plantilla documental.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion e instante operativo resueltos en servidor.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado por backend.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras generado en la misma transaccion.</param>
+        /// <returns>Identificador o resultado funcional del registro, conforme al contrato de esta etapa.</returns>
+        private async Task<int> InsertarRegistroPlantillaAsync(
             IDbConnection conn,
             IDbTransaction trans,
             string tablaPlantilla,
@@ -400,7 +507,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         {
             try
             {
-                var buildResult = _registroPlantillaBuilder.Build(
+                var buildResult = _registroPlantillaBuilder.ConstruirRegistroPlantilla(
                     request,
                     camposDinamicosPlantilla,
                     parametrosBackendResult,
@@ -427,16 +534,23 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"ExecuteQ03InsertPlantillaAsync fallo: {ex.Message}", ex);
+                throw new InvalidOperationException($"InsertarRegistroPlantillaAsync fallo: {ex.Message}", ex);
             }
         }
 
-        private static async Task ExecuteQ04InsertRelacionesAsync(
+        /// <summary>Revalida referencias dentro de la transacción e inserta cada vínculo único con el consecutivo completo del nuevo padre.</summary>
+        /// <param name="conn">Conexión DA de la transacción del alta.</param>
+        /// <param name="trans">Transacción que confirma o revierte documento, relaciones y consecutivos.</param>
+        /// <param name="request">Solicitud canónica con referencias de hijos existentes.</param>
+        /// <param name="idRadicadoPlantilla">Identidad recién insertada del documento padre.</param>
+        /// <param name="consecutivoPadre">Consecutivo completo definitivo del padre, distinto del contador numérico.</param>
+        /// <returns>Tarea completada al escribir todos los vínculos; propaga un fallo para revertir el alta DA.</returns>
+        private static async Task InsertarRelacionesRadicadosAsync(
             IDbConnection conn,
             IDbTransaction trans,
             RegistrarRadicacionEntranteRequestDto request,
             int idRadicadoPlantilla,
-            int consecutivoPadre)
+            string consecutivoPadre)
         {
             try
             {
@@ -454,8 +568,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
                 var columnasTabla = await CargarColumnasTablaAsync(conn, trans, "ra_entr_relacion_radicados");
 
-                foreach (var relacionado in relacionesHijo)
+                foreach (var grupo in relacionesHijo.OrderBy(r => r.consecutivoRelacionadohijo, StringComparer.Ordinal).GroupBy(r => r.consecutivoRelacionadohijo, StringComparer.Ordinal))
                 {
+                    var lectura = await ConsultarIdentidadRelacionadaEnConexionAsync(conn, trans, grupo.Key);
+                    var relacionado = lectura.data;
+                    if (!lectura.success || relacionado == null || grupo.Any(r =>
+                        r.idplantillahijo > 0 && r.idplantillahijo != relacionado.idplantillahijo ||
+                        r.idregistroradicadohijo > 0 && r.idregistroradicadohijo != relacionado.idregistroradicadohijo))
+                        throw new InvalidOperationException("La identidad del radicado relacionado cambió o no puede confirmarse.");
                     var columnas = new List<string>();
                     var parametros = new DynamicParameters();
 
@@ -467,14 +587,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         "consecutivo_padre", "ID_RADICADO_GENERAL_PADRE");
                     AddFirstExistingColumn(columnasTabla, columnas, parametros, relacionado.consecutivoRelacionadohijo,
                         "consecutivo_relacionado", "ID_RADICADO_GENERAL_HIJO");
-                    AddFirstExistingColumn(columnasTabla, columnas, parametros, relacionado.idregistroradicadohijo > 0 ? relacionado.idregistroradicadohijo : null,
+                    AddFirstExistingColumn(columnasTabla, columnas, parametros, relacionado.idregistroradicadohijo,
                         "ID_RADICADO_PLANTILLA_HIJO");
-                    AddFirstExistingColumn(columnasTabla, columnas, parametros, relacionado.idplantillahijo > 0 ? relacionado.idplantillahijo : null,
+                    AddFirstExistingColumn(columnasTabla, columnas, parametros, relacionado.idplantillahijo,
                         "ID_PLANTILLA_RADICACION_HIJO");
 
-                    if (columnas.Count == 0)
+                    if (columnas.Count != 6)
                     {
-                        continue;
+                        throw new InvalidOperationException("Faltan columnas obligatorias de la relación de radicados.");
                     }
 
                     var sql = $"""
@@ -490,25 +610,19 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"ExecuteQ04InsertRelacionesAsync fallo: {ex.Message}", ex);
+                throw new InvalidOperationException("No se pudo confirmar la relación de radicados en Q04.", ex);
             }
         }
-        /// <summary>
-        /// Inserts a new record into the 'ra_registro_general_radicacion' table using the specified parameters and
-        /// database connection within the given transaction.
-        /// </summary>
-        /// <param name="conn">The database connection to use for executing the insert operation. Must be open and valid.</param>
-        /// <param name="trans">The database transaction within which the insert operation will be executed. Must be associated with the
-        /// provided connection.</param>
-        /// <param name="idPlantilla">The identifier of the template to associate with the new record.</param>
-        /// <param name="idRadicadoPlantilla">The identifier of the template registration to associate with the new record.</param>
-        /// <param name="nombrePlantilla">The name of the template to store in the new record. Cannot be null.</param>
-        /// <param name="consecutivoRadTexto">The text value representing the consecutive registration number to store in the new record. Cannot be null.</param>
-        /// <param name="consecutivoCodBarraTexto">The text value representing the barcode consecutive number to store in the new record. Cannot be null.</param>
-        /// <returns>A task that represents the asynchronous insert operation.</returns>
-        /// <exception cref="InvalidOperationException">Thrown if no compatible columns are detected for insertion or if an error occurs during the insert
-        /// operation.</exception>
-        private async Task ExecuteQ05InsertRegistroGeneralAsync(
+        /// <summary>Ejecuta la escritura transaccional InsertarRegistroGeneral con campos y valores permitidos de Radicacion.</summary>
+        /// <param name="conn">Conexion DA abierta de la transaccion del alta.</param>
+        /// <param name="trans">Transaccion DA que confirma o revierte la escritura.</param>
+        /// <param name="idPlantilla">Contexto persistido de Radicacion que participa en esta escritura.</param>
+        /// <param name="idRadicadoPlantilla">Identificador de la fila documental ya registrada.</param>
+        /// <param name="nombrePlantilla">Nombre validado de la tabla documental.</param>
+        /// <param name="consecutivoRadTexto">Consecutivo definitivo generado por backend.</param>
+        /// <param name="consecutivoCodBarraTexto">Codigo de barras generado en la misma transaccion.</param>
+        /// <returns>Tarea completada cuando la escritura de la etapa se realizo; un fallo revierte la transaccion.</returns>
+        private async Task InsertarRegistroGeneralAsync(
             IDbConnection conn,
             IDbTransaction trans,
             int idPlantilla,
@@ -522,7 +636,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 var columnasTabla = await CargarColumnasTablaAsync(conn, trans, "ra_registro_general_radicacion");
                 var columnas = new List<string>();
                 var parametros = new DynamicParameters();
-                var buildResult = _registroGeneralBuilder.Build(
+                var buildResult = _registroGeneralBuilder.ConstruirRegistroGeneral(
                     idPlantilla,
                     idRadicadoPlantilla,
                     nombrePlantilla,
@@ -556,11 +670,21 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"ExecuteQ05InsertRegistroGeneralAsync fallo: {ex.Message}", ex);
+                throw new InvalidOperationException($"InsertarRegistroGeneralAsync fallo: {ex.Message}", ex);
             }
         }
 
-        private async Task<int> ExecuteQ06InsertSolicitudRespuestaAsync(
+        /// <summary>Ejecuta la escritura transaccional InsertarSolicitudRespuesta con campos y valores permitidos de Radicacion.</summary>
+        /// <param name="conn">Conexion DA abierta de la transaccion del alta.</param>
+        /// <param name="trans">Transaccion DA que confirma o revierte la escritura.</param>
+        /// <param name="request">Solicitud canonica del documento que se registra.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion e instante operativo resueltos en servidor.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestion autenticado de la operacion.</param>
+        /// <param name="idRadicadoPlantilla">Identificador de la fila documental ya registrada.</param>
+        /// <param name="radicadoTexto">Consecutivo persistido del documento.</param>
+        /// <returns>Identificador o resultado funcional del registro, conforme al contrato de esta etapa.</returns>
+        private async Task<int> InsertarSolicitudRespuestaAsync(
             IDbConnection conn,
             IDbTransaction trans,
             RegistrarRadicacionEntranteRequestDto request,
@@ -575,7 +699,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 var columnasTabla = await CargarColumnasTablaAsync(conn, trans, "ra_respuesta_radicado");
                 var columnas = new List<string>();
                 var parametros = new DynamicParameters();
-                var buildResult = _registroSolicitudRespuestaBuilder.Build(
+                var buildResult = _registroSolicitudRespuestaBuilder.ConstruirSolicitudRespuesta(
                     request,
                     parametrosBackendResult,
                     idUsuarioRadicador,
@@ -612,11 +736,24 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"ExecuteQ06InsertSolicitudRespuestaAsync fallo: {ex.Message}", ex);
+                throw new InvalidOperationException($"InsertarSolicitudRespuestaAsync fallo: {ex.Message}", ex);
             }
         }
 
-        private async Task ExecuteQ07InsertLogRespuestaAsync(
+        /// <summary>Ejecuta la escritura transaccional InsertarAuditoriaInicialRespuesta con campos y valores permitidos de Radicacion.</summary>
+        /// <param name="conn">Conexion DA abierta de la transaccion del alta.</param>
+        /// <param name="trans">Transaccion DA que confirma o revierte la escritura.</param>
+        /// <param name="idRespuesta">Solicitud de respuesta ya insertada.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestion autenticado de la operacion.</param>
+        /// <param name="ipUsuario">Origen de la operacion para auditoria.</param>
+        /// <param name="moduloRegistro">Modulo tecnico de auditoria de Radicacion.</param>
+        /// <param name="userOper">Login autenticado registrado en auditoria.</param>
+        /// <param name="fechaOperativa">Instante local compartido por las escrituras de esta alta.</param>
+        /// <param name="consecutivoRadicado">Consecutivo del documento descrito por la auditoria.</param>
+        /// <param name="nombrePlantilla">Nombre validado de la tabla documental.</param>
+        /// <returns>Tarea completada cuando la escritura de la etapa se realizo; un fallo revierte la transaccion.</returns>
+        private async Task InsertarAuditoriaInicialRespuestaAsync(
             IDbConnection conn,
             IDbTransaction trans,
             int idRespuesta,
@@ -624,20 +761,26 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             int idUsuarioGestion,
             string ipUsuario,
             string moduloRegistro,
-            string userOper)
+            string userOper,
+            DateTime fechaOperativa,
+            string consecutivoRadicado,
+            string nombrePlantilla)
         {
             try
             {
                 var columnasTabla = await CargarColumnasTablaAsync(conn, trans, "ra_log_respuesta_radicado");
                 var columnas = new List<string>();
                 var parametros = new DynamicParameters();
-                var buildResult = _registroLogRespuestalBuilder.Build(
+                var buildResult = _registroLogRespuestalBuilder.ConstruirAuditoriaInicialRespuesta(
                     idRespuesta,
                     idUsuarioRadicador,
                     idUsuarioGestion,
                     ipUsuario,
                     moduloRegistro,
-                    userOper);
+                    userOper,
+                    fechaOperativa,
+                    consecutivoRadicado,
+                    nombrePlantilla);
 
                 foreach (var campo in buildResult.Campos)
                 {
@@ -651,7 +794,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
                 if (columnas.Count == 0)
                 {
-                    return;
+                    throw new InvalidOperationException("No existen campos de auditoria compatibles para completar Q07.");
                 }
 
                 var sql = $"""
@@ -666,30 +809,21 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"ExecuteQ07InsertLogRespuestaAsync fallo: {ex.Message}", ex);
+                throw new InvalidOperationException($"InsertarAuditoriaInicialRespuestaAsync fallo: {ex.Message}", ex);
             }
         }
-        /// <summary>
-        /// Inserts the initial state record for a radicado into the 'ra_rad_estados_modulo_radicacion' table
-        /// asynchronously using the provided request and parameters.
-        /// </summary>
-        /// <param name="conn">The database connection to use for executing the insert operation. Must be open and valid for the duration
-        /// of the method call.</param>
-        /// <param name="trans">The database transaction within which the insert operation will be executed. The transaction must be active
-        /// and associated with the provided connection.</param>
-        /// <param name="request">The request data containing information required to build the initial state record for the radicado. Cannot
-        /// be null.</param>
-        /// <param name="parametrosBackendResult">The backend parameters used to supplement the data for the initial state record. Cannot be null.</param>
-        /// <param name="idUsuarioRadicador">The identifier of the user performing the radicado registration.</param>
-        /// <param name="idRadicadoPlantilla">The identifier of the radicado template to associate with the initial state record.</param>
-        /// <param name="consecutivo">The consecutive number assigned to the radicado for this operation.</param>
-        /// <param name="consecutivoRadicadoTexto">The textual representation of the radicado's consecutive number. Cannot be null.</param>
-        /// <returns>
-        /// The identifier generated in <c>ra_rad_estados_modulo_radicacion</c> for the inserted initial state.
-        /// Returns <c>0</c> when Q08 is skipped because no compatible columns were resolved.
-        /// </returns>
-        /// <exception cref="InvalidOperationException">Thrown if an error occurs while building or executing the insert statement.</exception>
-        private async Task<int> ExecuteQ08InsertEstadoInicialAsync(
+        /// <summary>Ejecuta la escritura transaccional InsertarEstadoInicialRadicacion con campos y valores permitidos de Radicacion.</summary>
+        /// <param name="conn">Conexion DA abierta de la transaccion del alta.</param>
+        /// <param name="trans">Transaccion DA que confirma o revierte la escritura.</param>
+        /// <param name="request">Solicitud canonica del documento que se registra.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion e instante operativo resueltos en servidor.</param>
+        /// <param name="plantilla">Configuracion backend de la plantilla.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idRadicadoPlantilla">Identificador de la fila documental ya registrada.</param>
+        /// <param name="consecutivo">Numero consecutivo generado para el registro.</param>
+        /// <param name="consecutivoRadicadoTexto">Consecutivo completo generado por backend.</param>
+        /// <returns>Identificador o resultado funcional del registro, conforme al contrato de esta etapa.</returns>
+        private async Task<int> InsertarEstadoInicialRadicacionAsync(
             IDbConnection conn,
             IDbTransaction trans,
             RegistrarRadicacionEntranteRequestDto request,
@@ -705,7 +839,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                 var columnasTabla = await CargarColumnasTablaAsync(conn, trans, "ra_rad_estados_modulo_radicacion");
                 var columnas = new List<string>();
                 var parametros = new DynamicParameters();
-                var buildResult = _registroEstadoIniciallBuilder.Build(
+                var buildResult = _registroEstadoIniciallBuilder.ConstruirEstadoInicialRadicacion(
                     request,
                     parametrosBackendResult,
                     plantilla,
@@ -743,7 +877,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"ExecuteQ08InsertEstadoInicialAsync fallo: {ex.Message}", ex);
+                throw new InvalidOperationException($"InsertarEstadoInicialRadicacionAsync fallo: {ex.Message}", ex);
             }
         }
 

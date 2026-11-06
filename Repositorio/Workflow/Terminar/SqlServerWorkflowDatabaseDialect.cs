@@ -52,6 +52,11 @@ public sealed class SqlServerWorkflowDatabaseDialect : IWorkflowDatabaseDialect
     public string QuoteQualifiedName(string schema, string objectName) =>
         $"{QuoteIdentifier(schema)}.{QuoteIdentifier(objectName)}";
 
+    /// <summary>Consulta metadatos SQL Server y exige las tablas de contexto del envío manual cuando corresponde.</summary>
+    /// <param name="connection">Conexión SQL Server de la infraestructura.</param>
+    /// <param name="topology">Esquemas autorizados y necesidad de contexto DA manual.</param>
+    /// <param name="cancellationToken">Cancelación de la consulta.</param>
+    /// <returns>Disponibilidad estructural de las tablas y contrato de idempotencia existente.</returns>
     public async Task<WorkflowTopologyMetadata> ReadMetadataAsync(IDbConnection connection, WorkflowAtomicTopology topology, CancellationToken cancellationToken)
     {
         if (connection is not SqlConnection sqlConnection) throw new InvalidOperationException("SQL Server connection required.");
@@ -60,10 +65,10 @@ public sealed class SqlServerWorkflowDatabaseDialect : IWorkflowDatabaseDialect
         var command = new CommandDefinition("""
             SELECT
                 CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@WorkflowSchema AND t.name IN ('inicio_tareas_workflow','estados_tarea_workflow','wf_log_workflow','workflow_terminaciones_idempotencia') AND t.is_memory_optimized=0) THEN 1 ELSE 0 END AS bit) AS WorkflowTablesAreInnoDb,
-                CAST(CASE WHEN @RequiresRadicacionUpdate=0 OR EXISTS (SELECT 1 FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@RadicacionSchema AND t.name='ra_rad_estados_modulo_radicacion' AND t.is_memory_optimized=0) THEN 1 ELSE 0 END AS bit) AS RadicacionTableIsInnoDb,
+                CAST(CASE WHEN @RequiresRadicacionUpdate=0 OR (EXISTS (SELECT 1 FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@RadicacionSchema AND t.name='ra_rad_estados_modulo_radicacion' AND t.is_memory_optimized=0) AND (@RequiresManualRadicacionContext=0 OR (SELECT COUNT(*) FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@RadicacionSchema AND t.name IN ('tipo_doc_entrante','system_plantilla_radicado','remit_dest_interno','usuario_radicador','permisos_plantilla') AND t.is_memory_optimized=0)=5)) THEN 1 ELSE 0 END AS bit) AS RadicacionTableIsInnoDb,
                 CAST(1 AS bit) AS HasCrossSchemaWritePrivilege,
                 CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@WorkflowSchema AND t.name='workflow_terminaciones_idempotencia') THEN 1 ELSE 0 END AS bit) AS IdempotencySchemaContractSatisfied;
-            """, new { WorkflowSchema = workflowSchema, RadicacionSchema = radicacionSchema, RequiresRadicacionUpdate = topology.RequiresRadicacionUpdate }, cancellationToken: cancellationToken);
+            """, new { WorkflowSchema = workflowSchema, RadicacionSchema = radicacionSchema, topology.RequiresRadicacionUpdate, topology.RequiresManualRadicacionContext }, cancellationToken: cancellationToken);
         return await sqlConnection.QuerySingleAsync<WorkflowTopologyMetadata>(command).ConfigureAwait(false);
     }
 

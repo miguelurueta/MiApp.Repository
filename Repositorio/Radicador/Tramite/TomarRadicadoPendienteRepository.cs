@@ -2,6 +2,7 @@ using MiApp.Repository.Repositorio.DataAccess;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Repository.DataAccess;
+using Dapper;
 
 namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
@@ -17,6 +18,13 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             long idEstadoRadicado,
             string defaultDbAlias);
 
+        /// <summary>Activa un pendiente propio bajo la exclusión compartida con el alta, conservando el vínculo en módulo sin tarea.</summary>
+        /// <param name="idEstadoRadicado">Estado exacto que debe encontrarse pendiente.</param>
+        /// <param name="idPlantilla">Plantilla backend del radicado y del control de activo.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idTareaWorkflow">Tarea confirmada o nulo para conservar el campo en la modalidad sin Workflow.</param>
+        /// <param name="defaultDbAlias">Alias DA del contexto autenticado.</param>
+        /// <returns>Cantidad de filas activadas o rechazo controlado por estado/activo del mismo contexto.</returns>
         Task<AppResponses<int>> TomaPendiente(
             long idEstadoRadicado,
             int idPlantilla,
@@ -28,10 +36,19 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
     public sealed class TomarRadicadoPendienteRepository : ITomarRadicadoPendienteRepository
     {
         private readonly IDapperCrudEngine _dapperCrudEngine;
+        private readonly IDbConnectionFactory? _dbConnectionFactory;
 
-        public TomarRadicadoPendienteRepository(IDapperCrudEngine dapperCrudEngine)
+        /// <summary>Conserva la construcción histórica de consumidores que solo consultan; la activación requiere la fábrica DA.</summary>
+        /// <param name="dapperCrudEngine">Motor de las consultas existentes del módulo.</param>
+        public TomarRadicadoPendienteRepository(IDapperCrudEngine dapperCrudEngine) : this(dapperCrudEngine,null) { }
+
+        /// <summary>Compone las lecturas existentes y la fábrica de la transacción DA que coordina la toma con el alta.</summary>
+        /// <param name="dapperCrudEngine">Motor de consultas de registros y activos del módulo.</param>
+        /// <param name="dbConnectionFactory">Fábrica DA requerida para activar estados bajo la exclusión compartida.</param>
+        public TomarRadicadoPendienteRepository(IDapperCrudEngine dapperCrudEngine, IDbConnectionFactory? dbConnectionFactory)
         {
             _dapperCrudEngine = dapperCrudEngine;
+            _dbConnectionFactory = dbConnectionFactory;
         }
 
         public async Task<AppResponses<TomarRadicadoPendienteRegistroRow>> SolicitaRegistro(
@@ -149,6 +166,13 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
         }
 
+        /// <summary>Activa un pendiente propio bajo la exclusión compartida con el alta, conservando el vínculo en módulo sin tarea.</summary>
+        /// <param name="idEstadoRadicado">Estado exacto que debe encontrarse pendiente.</param>
+        /// <param name="idPlantilla">Plantilla backend del radicado y del control de activo.</param>
+        /// <param name="idUsuarioRadicador">Radicador relacionado con el actor autenticado.</param>
+        /// <param name="idTareaWorkflow">Tarea confirmada o nulo para conservar el campo en la modalidad sin Workflow.</param>
+        /// <param name="defaultDbAlias">Alias DA del contexto autenticado.</param>
+        /// <returns>Cantidad de filas activadas o rechazo controlado por estado/activo del mismo contexto.</returns>
         public async Task<AppResponses<int>> TomaPendiente(
             long idEstadoRadicado,
             int idPlantilla,
@@ -165,40 +189,58 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     "idEstadoRadicado");
             }
 
+            System.Data.IDbConnection? conexion = null;
+            System.Data.IDbTransaction? transaccion = null;
+            var diagnostico = new DatabaseOperationDiagnostics();
             try
             {
-                var result = await _dapperCrudEngine.UpdateDynamicWithValidationAsync(
-                    BuildUpdateOptions(idEstadoRadicado, idPlantilla, idUsuarioRadicador, idTareaWorkflow, defaultDbAlias),
-                    nameof(TomaPendiente));
-                if (!result.Success)
+                if (_dbConnectionFactory == null)
+                    throw new InvalidOperationException("Se requiere fabrica DA para coordinar la activacion del pendiente.");
+                conexion = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias);
+                transaccion = conexion.BeginTransaction(System.Data.IsolationLevel.ReadCommitted);
+                if (await ExclusionActivoRadicacion.BloquearPlantillaYConsultarActivoAsync(
+                    conexion, transaccion, idPlantilla, idUsuarioRadicador, idEstadoRadicado))
                 {
-                    var diagnostic = new DatabaseOperationDiagnostics();
-                    diagnostic.Capture("update-pending-state", result.Cause);
-                    diagnostic.ThrowIfFailed();
-                }
-                if (!result.Success)
-                {
+                    transaccion.Rollback();
                     return Failure<int>(
-                        "RADICACION_TOMAR_PENDIENTE_REPOSITORY_ERROR",
-                        result.Message,
-                        "No fue posible tomar el radicado pendiente.",
-                        "idEstadoRadicado");
+                        "RADICACION_TOMAR_PENDIENTE_ACTIVE_EXISTS",
+                        "Existe otro radicado activo para el radicador y la plantilla.",
+                        "Finaliza o envia a pendiente el radicado activo antes de continuar.", "estado");
                 }
+                var escrituraTarea = idTareaWorkflow.HasValue ? ", id_tarea_workflow = @idTareaWorkflow" : string.Empty;
+                var filas = await conexion.ExecuteAsync($"""
+                    UPDATE ra_rad_estados_modulo_radicacion SET estado = 0{escrituraTarea}
+                    WHERE id_estado_radicado = @idEstadoRadicado AND estado = 1
+                      AND id_usuario_radicado = @idUsuarioRadicador
+                      AND system_plantilla_radicado_id_Plantilla = @idPlantilla
+                    """, new { idEstadoRadicado, idPlantilla, idUsuarioRadicador, idTareaWorkflow }, transaccion);
+                if (filas > 1) throw new InvalidOperationException("La toma no afecto un unico estado DA.");
+                diagnostico.AttemptCommit();
+                transaccion.Commit();
+                diagnostico.ConfirmCommit();
 
                 return new AppResponses<int>
                 {
                     success = true,
-                    message = result.TotalRecords.GetValueOrDefault(0) == 1 ? "OK" : "Sin filas actualizadas",
-                    data = result.TotalRecords.GetValueOrDefault(0),
+                    message = filas == 1 ? "OK" : "Sin filas actualizadas",
+                    data = filas,
                     errors = []
                 };
             }
-            catch (DatabaseOperationDiagnosticException) { throw; }
             catch (Exception ex)
             {
-                var diagnostic = new DatabaseOperationDiagnostics();
-                diagnostic.Capture("update-pending-state", ex);
-                throw new DatabaseOperationDiagnosticException(diagnostic);
+                diagnostico.Capture("update-pending-state", ex);
+                try { transaccion?.Rollback(); }
+                catch (Exception secundaria) { diagnostico.CaptureSecondary("rollback-pending-state", secundaria); }
+                throw new DatabaseOperationDiagnosticException(diagnostico);
+            }
+            finally
+            {
+                try { transaccion?.Dispose(); }
+                catch (Exception secundaria) { diagnostico.CaptureSecondary("dispose-transaction-pending-state", secundaria); }
+                try { conexion?.Dispose(); }
+                catch (Exception secundaria) { diagnostico.CaptureSecondary("dispose-connection-pending-state", secundaria); }
+                diagnostico.ThrowIfFailed();
             }
 
         }

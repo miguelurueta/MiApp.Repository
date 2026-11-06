@@ -4,6 +4,18 @@ using MiApp.Repository.Repositorio.DataAccess;
 
 namespace MiApp.Repository.Repositorio.GestorDocumental.Expedientes;
 
+/// <summary>Permite comprobar la identidad y estado del expediente durante el alta, conservando la causa interna sin cargar su detalle completo.</summary>
+public interface IConsultaExpedienteRadicacionConDiagnostico
+{
+    /// <summary>Consulta únicamente identidad, código y estado en el alias autenticado; diferencia expediente ausente de consulta fallida.</summary>
+    /// <param name="idExpediente">Identidad positiva del expediente seleccionado.</param>
+    /// <param name="defaultAlias">Alias DA resuelto por la sesión, nunca suministrado por la selección del cliente.</param>
+    /// <param name="diagnostico">Contexto interno que conserva la excepción real o la ausencia de causa de un resultado fallido.</param>
+    /// <returns>Éxito con datos nulos si no existe; datos mínimos si existe; fallo con diagnóstico interno si la consulta no termina correctamente.</returns>
+    Task<MiApp.DTOs.DTOs.Utilidades.AppResponses<ExpedienteDetalleDto?>> ConsultarExpedienteParaRadicacionAsync(
+        int idExpediente, string defaultAlias, DatabaseOperationDiagnostics diagnostico);
+}
+
 public interface IExpedienteRepository
 {
     Task<IReadOnlyList<ExpedienteSearchResultDto>> SearchAsync(string texto, int limit, int offset, bool soloActivos, bool incluirCerrados, string defaultAlias);
@@ -15,10 +27,52 @@ public interface IExpedienteRepository
 public sealed record ExpedienteAutocompleteQueryResult(
     IReadOnlyList<ExpedienteAutocompleteItemDto> Items, bool HasMore);
 
-public sealed class ExpedienteRepository : IExpedienteRepository
+public sealed class ExpedienteRepository : IExpedienteRepository, IConsultaExpedienteRadicacionConDiagnostico
 {
     private readonly IDapperCrudEngine _engine;
     public ExpedienteRepository(IDapperCrudEngine engine) => _engine = engine;
+
+    /// <summary>Lee identidad, código y estado del expediente sin consultar organigrama ni datos personales, conservando la causa antes del alta.</summary>
+    /// <param name="idExpediente">Identidad positiva que debe existir para relacionar el documento.</param>
+    /// <param name="defaultAlias">Alias DA validado del actor autenticado.</param>
+    /// <param name="diagnostico">Conserva la causa real del proveedor sin incorporarla a la respuesta pública.</param>
+    /// <returns>Éxito con una fila o ausencia explícita; fallo ante parámetros inválidos, cardinalidad ambigua o consulta fallida.</returns>
+    public async Task<MiApp.DTOs.DTOs.Utilidades.AppResponses<ExpedienteDetalleDto?>> ConsultarExpedienteParaRadicacionAsync(
+        int idExpediente, string defaultAlias, DatabaseOperationDiagnostics diagnostico)
+    {
+        const string operacion = "read-expediente-radicacion";
+        try
+        {
+            if (idExpediente <= 0 || string.IsNullOrWhiteSpace(defaultAlias))
+            {
+                diagnostico.Capture(operacion, null);
+                return new() { success = false, message = "Consulta de expediente no disponible", data = null, errors = [] };
+            }
+            var resultado = await _engine.GetAllAsync<ExpedienteDetalleDto>(new QueryOptions
+            {
+                TableName = "expediente_archivo", DefaultAlias = defaultAlias, Limit = 2,
+                Filters = new() { ["ID_EXPEDIENTE"] = idExpediente },
+                Columns = ["ID_EXPEDIENTE AS IdExpediente", "CODIGO_UNICO AS CodigoUnico", "ESTADO_EXPEDIENTE AS EstadoExpediente"]
+            });
+            if (!resultado.Success)
+            {
+                diagnostico.Capture(operacion, resultado.Cause);
+                return new() { success = false, message = "Consulta de expediente no disponible", data = null, errors = [] };
+            }
+            var filas = (resultado.Data ?? []).ToArray();
+            if (filas.Length > 1)
+            {
+                diagnostico.Capture(operacion, null);
+                return new() { success = false, message = "Identidad de expediente no determinada", data = null, errors = [] };
+            }
+            return new() { success = true, message = "OK", data = filas.SingleOrDefault(), errors = [] };
+        }
+        catch (Exception causa)
+        {
+            diagnostico.Capture(operacion, causa);
+            return new() { success = false, message = "Consulta de expediente no disponible", data = null, errors = [] };
+        }
+    }
 
     public async Task<IReadOnlyList<ExpedienteSearchResultDto>> SearchAsync(string texto, int limit, int offset, bool soloActivos, bool incluirCerrados, string defaultAlias)
     {

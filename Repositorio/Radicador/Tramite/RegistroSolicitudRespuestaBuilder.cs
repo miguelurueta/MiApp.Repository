@@ -4,7 +4,31 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 {
     public interface IRegistroSolicitudRespuestaBuilder
     {
+        /// <summary>Conserva el contrato Build de consumidores existentes y delega en la construccion descriptiva del registro.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestion autenticado que origina la operacion.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="radicadoTexto">Consecutivo definitivo que vincula la solicitud de respuesta.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
         RegistroSolicitudRespuestaBuildResult Build(
+            RegistrarRadicacionEntranteRequestDto request,
+            ParametrosRadicadosDto parametrosBackendResult,
+            int idUsuarioRadicador,
+            int idUsuarioGestion,
+            int idRadicadoPlantilla,
+            string radicadoTexto);
+
+        /// <summary>Separa remitente externo, responsable interno y actor al construir la solicitud de respuesta.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestion autenticado que origina la operacion.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="radicadoTexto">Consecutivo definitivo que vincula la solicitud de respuesta.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
+        RegistroSolicitudRespuestaBuildResult ConstruirSolicitudRespuesta(
             RegistrarRadicacionEntranteRequestDto request,
             ParametrosRadicadosDto parametrosBackendResult,
             int idUsuarioRadicador,
@@ -15,7 +39,32 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
     public sealed class RegistroSolicitudRespuestaBuilder : IRegistroSolicitudRespuestaBuilder
     {
+        /// <summary>Conserva el contrato Build de consumidores existentes y delega en la construccion descriptiva del registro.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestion autenticado que origina la operacion.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="radicadoTexto">Consecutivo definitivo que vincula la solicitud de respuesta.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
         public RegistroSolicitudRespuestaBuildResult Build(
+            RegistrarRadicacionEntranteRequestDto request,
+            ParametrosRadicadosDto parametrosBackendResult,
+            int idUsuarioRadicador,
+            int idUsuarioGestion,
+            int idRadicadoPlantilla,
+            string radicadoTexto)
+            => ConstruirSolicitudRespuesta(request, parametrosBackendResult, idUsuarioRadicador, idUsuarioGestion, idRadicadoPlantilla, radicadoTexto);
+
+        /// <summary>Separa remitente externo, responsable interno y actor al construir la solicitud de respuesta.</summary>
+        /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
+        /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
+        /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
+        /// <param name="idUsuarioGestion">Actor Gestion autenticado que origina la operacion.</param>
+        /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
+        /// <param name="radicadoTexto">Consecutivo definitivo que vincula la solicitud de respuesta.</param>
+        /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
+        public RegistroSolicitudRespuestaBuildResult ConstruirSolicitudRespuesta(
             RegistrarRadicacionEntranteRequestDto request,
             ParametrosRadicadosDto parametrosBackendResult,
             int idUsuarioRadicador,
@@ -37,7 +86,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     new(request.IdPlantilla, "system_plantilla_radicado_id_plantilla", "System_Plantilla_Radicado_id_Plantilla", "id_plantilla"),
                     new(idRadicadoPlantilla, "id_radicado_plantilla", "id_radicado"),
                     new(radicadoTexto, "RADICADO", "radicado"),
-                    new(GetDestinatarioNombre(request, parametrosBackendResult), "DESTINATARIO", "destinatario"),
+                    new(request.Remitente?.Nombre?.Trim() ?? string.Empty, "DESTINATARIO", "destinatario"),
+                    new(parametrosBackendResult.TipoDocEntrante.RequiereRespuesta, "TIPO_RESPUESTA_ELAB_USUARIO"),
                     new(tramiteDocumento, "TRAMITE_DOCUMENTO", "tramite_documento"),
                     new(idUsuarioGestion, "ID_USER", "id_usuario_gestion_propietario"),
                     new(idUsuarioRadicador, "id_usuario_responsable", "id_usuario_radicador", "id_usuario"),
@@ -52,7 +102,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     new(remitDestInternoId, "ID_REMIT_DEST_INT", "id_remit_dest_int", "Remit_Dest_Interno_id_Remit_Dest_Int"),
                     new(idAreaRemitDestInterno, "ID_AREA", "id_area"),
                     new(ResolveFechaVence(request), "FECHA_VENCE", "fecha_vence"),
-                    new(DateTime.UtcNow, "fecha_registro_utc", "fecha_registro", "Fecha_Registro")
+                    new(ValoresInternosAltaRadicacion.ObtenerFechaOperativa(parametrosBackendResult), "fecha_registro", "Fecha_Registro"),
+                    new(ValoresInternosAltaRadicacion.ObtenerFechaOperativa(parametrosBackendResult).ToUniversalTime(), "fecha_registro_utc")
                 };
 
                 return new RegistroSolicitudRespuestaBuildResult(campos);

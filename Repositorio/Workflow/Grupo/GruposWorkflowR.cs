@@ -7,6 +7,15 @@ namespace MiApp.Repository.Repositorio.Workflow.Grupo
 {
     public interface IGruposWorkflowR
     {
+        /// <summary>Consulta el grupo habilitado y verifica que su actividad y ruta existen y pertenecen a la ruta canónica del trámite.</summary>
+        /// <param name="idGrupo">Grupo de la cuenta Workflow del actor.</param>
+        /// <param name="idRuta">Ruta canónica backend que debe conservar la tarea inicial.</param>
+        /// <param name="aliasWorkflow">Alias Workflow validado del servidor.</param>
+        /// <param name="diagnostico">Acumulador interno de la causa original del proveedor, sin serialización pública.</param>
+        /// <returns>Grupo y actividad coherentes, ausencia sin error de proveedor o fallo con causa preservada.</returns>
+        Task<AppResponse<GruposWorkflow>> ConsultarGrupoConActividadEnRutaHabilitadaAsync(
+            int idGrupo, int idRuta, string aliasWorkflow, DatabaseOperationDiagnostics diagnostico);
+
         Task<AppResponse<GruposWorkflow>> SolicitaEstructuraGrupoWorkflow(int idGrupo, string defaultDbAlias);
         Task<AppResponse<GruposWorkflow>> SolicitaIdActividadRelacionadaGrupo(int idGrupo, string defaultDbAlias);
 
@@ -20,6 +29,51 @@ namespace MiApp.Repository.Repositorio.Workflow.Grupo
         public GruposWorkflowR(IDapperCrudEngine daperCrudEngine)
         {
             _daperCrudEngine = daperCrudEngine;
+        }
+
+        /// <summary>Consulta el grupo habilitado y verifica que su actividad y ruta existen y pertenecen a la ruta canónica del trámite.</summary>
+        /// <param name="idGrupo">Grupo de la cuenta Workflow del actor.</param>
+        /// <param name="idRuta">Ruta canónica backend que debe conservar la tarea inicial.</param>
+        /// <param name="aliasWorkflow">Alias Workflow validado del servidor.</param>
+        /// <param name="diagnostico">Acumulador interno de la causa original del proveedor, sin serialización pública.</param>
+        /// <returns>Grupo y actividad coherentes, ausencia sin error de proveedor o fallo con causa preservada.</returns>
+        public async Task<AppResponse<GruposWorkflow>> ConsultarGrupoConActividadEnRutaHabilitadaAsync(
+            int idGrupo, int idRuta, string aliasWorkflow, DatabaseOperationDiagnostics diagnostico)
+        {
+            try
+            {
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(idGrupo);
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(idRuta);
+                ArgumentException.ThrowIfNullOrWhiteSpace(aliasWorkflow);
+                ArgumentNullException.ThrowIfNull(diagnostico);
+                var resultado = await _daperCrudEngine.GetAllAsync<GruposWorkflow>(new QueryOptions
+                {
+                    TableName = "grupos_workflow grupo",
+                    RawSelect = "grupo.Id_Grupo, grupo.Rutas_Workflow_id_Ruta, grupo.Nombre_Grupo, grupo.Fecha_Creacion, grupo.Estado_Grupo, grupo.id_Actividad",
+                    Joins = [
+                        "INNER JOIN listado_actividades_workflow actividad ON actividad.Id_Actividad = grupo.id_Actividad AND actividad.Rutas_Workflow_id_Ruta = grupo.Rutas_Workflow_id_Ruta",
+                        "INNER JOIN rutas_workflow ruta ON ruta.id_Ruta = grupo.Rutas_Workflow_id_Ruta"
+                    ],
+                    Filters = new() { ["grupo.Id_Grupo"] = idGrupo, ["grupo.Rutas_Workflow_id_Ruta"] = idRuta,
+                        ["grupo.Estado_Grupo"] = 1, ["ruta.Estado_Ruta"] = 1 },
+                    Limit = 2,
+                    DefaultAlias = aliasWorkflow
+                });
+                if (!resultado.Success) diagnostico.Capture("read-wf-group", resultado.Cause);
+                var filas = resultado.Data?.ToArray() ?? [];
+                if (filas.Length > 1) diagnostico.Capture("read-wf-group", new InvalidOperationException("Ambiguous workflow group context."));
+                return new AppResponse<GruposWorkflow>
+                {
+                    Success = resultado.Success && !diagnostico.Failed,
+                    Message = resultado.Success ? "YES" : "No fue posible consultar el grupo Workflow.",
+                    Data = resultado.Success && filas.Length == 1 ? filas[0] : null
+                };
+            }
+            catch (Exception causa)
+            {
+                diagnostico?.Capture("read-wf-group", causa);
+                return new AppResponse<GruposWorkflow> { Success = false, Message = "No fue posible consultar el grupo Workflow." };
+            }
         }
 
         /// <summary>

@@ -37,7 +37,23 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                 string defaultAlias,
                 TableRequest request);
     }
-    public class RaRadEstadosModuloRadicacionR : IRaRadEstadosModuloRadicacionR
+    /// <summary>Permite conservar la causa transaccional del vínculo sin modificar a los consumidores anteriores.</summary>
+    public interface IConfirmacionVinculoRadicacionConDiagnostico
+    {
+        /// <summary>Confirma el estado y el marcador de plantilla en la transacción DA; vincula la respuesta existente y admite su ausencia únicamente si el trámite no la requiere.</summary>
+        /// <param name="defaultDbAlias">Alias DA del contexto autenticado.</param>
+        /// <param name="idRegistroEstado">Estado exacto de Radicación que se vincula.</param>
+        /// <param name="radicado">Consecutivo persistido del documento.</param>
+        /// <param name="estado">Estado de Radicación que conserva la operación de alta.</param>
+        /// <param name="idRutaWorkflow">Ruta canónica de la tarea recién creada.</param>
+        /// <param name="idTareaWorkflow">Identificador de la tarea confirmada por Workflow.</param>
+        /// <param name="diagnostico">Causa y limpieza internas, excluidas del contrato público.</param>
+        /// <returns>Confirmación funcional cuyo fallo conserva la causa disponible en el canal interno.</returns>
+        Task<AppResponses<bool>> ConfirmarVinculoWorkflowRadicacionAsync(string defaultDbAlias,long idRegistroEstado,
+            string radicado,int estado,int idRutaWorkflow,long idTareaWorkflow,DatabaseOperationDiagnostics diagnostico);
+    }
+
+    public partial class RaRadEstadosModuloRadicacionR : IRaRadEstadosModuloRadicacionR,IConfirmacionVinculoRadicacionConDiagnostico
     {
         private readonly IDapperCrudEngine _DaperCrudEngine;
         private readonly IDbConnectionFactory? _dbConnectionFactory;
@@ -50,6 +66,14 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
             _dbConnectionFactory = dbConnectionFactory;
         }
 
+        /// <summary>Conserva el contrato de vínculo anterior y delega en la confirmación transaccional con diagnóstico interno.</summary>
+        /// <param name="defaultDbAlias">Alias DA obtenido del contexto autenticado.</param>
+        /// <param name="idRegistroEstado">Estado DA cuya respuesta y plantilla se vinculan.</param>
+        /// <param name="radicado">Consecutivo que debe coincidir con el documento persistido.</param>
+        /// <param name="estado">Estado DA conservado por la confirmación del vínculo.</param>
+        /// <param name="idRutaWorkflow">Ruta Workflow validada por la preparación backend.</param>
+        /// <param name="idTareaWorkflow">Tarea creada o validada para vincular al documento.</param>
+        /// <returns>Confirmación funcional del vínculo o respuesta fallida compatible, sin mensajes crudos del proveedor.</returns>
         public async Task<AppResponses<bool>> ActualizaVinculosWorkflowRadicacion(
             string defaultDbAlias,
             long idRegistroEstado,
@@ -57,6 +81,23 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
             int estado,
             int idRutaWorkflow,
             long idTareaWorkflow)
+        {
+            var diagnostico=new DatabaseOperationDiagnostics();
+            var resultado=await ConfirmarVinculoWorkflowRadicacionAsync(defaultDbAlias,idRegistroEstado,radicado,estado,idRutaWorkflow,idTareaWorkflow,diagnostico);
+            return diagnostico.Failed?CrearFalloConfirmacionVinculo():resultado;
+        }
+
+        /// <summary>Confirma el estado y el marcador de plantilla en la transacción DA; vincula la respuesta existente y admite su ausencia únicamente si el trámite no la requiere.</summary>
+        /// <param name="defaultDbAlias">Alias DA del contexto autenticado.</param>
+        /// <param name="idRegistroEstado">Estado exacto de Radicación que se vincula.</param>
+        /// <param name="radicado">Consecutivo persistido del documento.</param>
+        /// <param name="estado">Estado de Radicación que conserva la operación de alta.</param>
+        /// <param name="idRutaWorkflow">Ruta canónica de la tarea recién creada.</param>
+        /// <param name="idTareaWorkflow">Identificador de la tarea confirmada por Workflow.</param>
+        /// <param name="diagnostico">Causa y limpieza internas, excluidas del contrato público.</param>
+        /// <returns>Confirmación funcional cuyo fallo conserva la causa disponible en el canal interno.</returns>
+        public async Task<AppResponses<bool>> ConfirmarVinculoWorkflowRadicacionAsync(string defaultDbAlias,long idRegistroEstado,
+            string radicado,int estado,int idRutaWorkflow,long idTareaWorkflow,DatabaseOperationDiagnostics diagnostico)
         {
             if (string.IsNullOrWhiteSpace(defaultDbAlias))
                 return Validation("defaultDbAlias", "DefaultDbAlias requerido");
@@ -71,10 +112,12 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
             if (_dbConnectionFactory == null)
                 return Validation(nameof(IDbConnectionFactory), "Fabrica de conexion requerida");
 
-            using var connection = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
-            using var transaction = connection.BeginTransaction();
+            System.Data.IDbConnection? connection=null;
+            System.Data.IDbTransaction? transaction=null;
             try
             {
+                connection=await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias.Trim());
+                transaction=connection.BeginTransaction();
                 var stateRows = (await connection.QueryAsync<WorkflowBindingStateRow>(
                     """
                     SELECT id_tarea_workflow AS WorkflowTaskId,
@@ -101,9 +144,11 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     FOR UPDATE;
                     """,
                     new { Radicado = radicado.Trim() }, transaction)).AsList();
-                if (responseRows.Count != 1
-                    || (responseRows[0].WorkflowTaskId is > 0 && responseRows[0].WorkflowTaskId != idTareaWorkflow)
-                    || (responseRows[0].WorkflowRouteId is > 0 && responseRows[0].WorkflowRouteId != idRutaWorkflow))
+                if (responseRows.Count > 1
+                    || (responseRows.Count == 0 && !await PermiteVinculoSinRespuestaAsync(connection, transaction, idRegistroEstado))
+                    || (responseRows.Count == 1 && (
+                        (responseRows[0].WorkflowTaskId is > 0 && responseRows[0].WorkflowTaskId != idTareaWorkflow)
+                        || (responseRows[0].WorkflowRouteId is > 0 && responseRows[0].WorkflowRouteId != idRutaWorkflow))))
                     throw new InvalidOperationException("La respuesta de Radicacion no admite el vinculo Workflow solicitado.");
 
                 if (stateRows[0].WorkflowTaskId != idTareaWorkflow)
@@ -121,8 +166,8 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                         throw new InvalidOperationException("No se actualizo exactamente un estado de Radicacion.");
                 }
 
-                if (responseRows[0].WorkflowTaskId != idTareaWorkflow
-                    || responseRows[0].WorkflowRouteId != idRutaWorkflow)
+                if (responseRows.Count == 1 && (responseRows[0].WorkflowTaskId != idTareaWorkflow
+                    || responseRows[0].WorkflowRouteId != idRutaWorkflow))
                 {
                     var responseAffected = await connection.ExecuteAsync(
                         """
@@ -143,21 +188,35 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                         throw new InvalidOperationException("No se actualizo exactamente una respuesta de Radicacion.");
                 }
 
+                if (stateRows[0].WorkflowTaskId != idTareaWorkflow)
+                    await ConfirmarMarcadorPlantillaVinculadaAsync(connection, transaction, idRegistroEstado, radicado);
+                diagnostico.AttemptCommit();
                 transaction.Commit();
+                diagnostico.ConfirmCommit();
                 return new AppResponses<bool> { success = true, message = "YES", data = true, errors = [] };
             }
             catch (Exception ex)
             {
-                try { transaction.Rollback(); } catch { }
-                return new AppResponses<bool>
-                {
-                    success = false,
-                    message = "Error al vincular Radicacion con Workflow",
-                    data = false,
-                    errors = [new AppError { Field = nameof(ActualizaVinculosWorkflowRadicacion), Message = ex.Message, Type = "Exception" }]
-                };
+                diagnostico.Capture("bind-radicacion-workflow",ex);
+                try { transaction?.Rollback(); }
+                catch(Exception secundaria){diagnostico.CaptureSecondary("rollback-bind-radicacion",secundaria);}
+                return CrearFalloConfirmacionVinculo();
+            }
+            finally
+            {
+                try {transaction?.Dispose();}catch(Exception secundaria){diagnostico.CaptureSecondary("dispose-bind-transaction",secundaria);}
+                try {connection?.Dispose();}catch(Exception secundaria){diagnostico.CaptureSecondary("dispose-bind-connection",secundaria);}
             }
         }
+
+        /// <summary>Mantiene la respuesta de fallo del vínculo sin publicar mensajes del proveedor.</summary>
+        /// <returns>Respuesta funcional fallida compatible con los consumidores anteriores.</returns>
+        private static AppResponses<bool> CrearFalloConfirmacionVinculo()=>new()
+        {
+            success=false,message="Error al vincular Radicacion con Workflow",data=false,
+            errors=[new AppError{Code="RADICACION_VINCULO_WORKFLOW_FALLIDO",UserMessage="No fue posible confirmar el vinculo con Workflow.",
+                Field=nameof(ActualizaVinculosWorkflowRadicacion),Message="Error al vincular Radicacion con Workflow",Type="Technical"}]
+        };
 
         public async Task<AppResponse<List<RaRadEstadosModuloRadicacion>>>
             SolicitaListaEstadosModuloRadicacion(string defaultAlias)
@@ -407,6 +466,65 @@ namespace MiApp.Repository.Repositorio.Radicador.PlantillaRadicado
                     }
                 ]
             };
+        }
+
+        /// <summary>Confirma el marcador de la plantilla de módulo 2 dentro de la misma transacción DA del vínculo.</summary>
+        /// <param name="conexion">Conexión DA que mantiene bloqueados estado y respuesta.</param>
+        /// <param name="transaccion">Transacción que confirma vínculo y marcador juntos.</param>
+        /// <param name="idEstado">Estado exacto de Radicación que se acaba de vincular.</param>
+        /// <param name="radicado">Consecutivo validado contra el estado bloqueado.</param>
+        /// <returns>Tarea completada cuando el marcador es coherente o la modalidad no requiere este ajuste.</returns>
+        /// <exception cref="InvalidOperationException">El contexto o marcador no admite confirmar la asignación.</exception>
+        private static async Task ConfirmarMarcadorPlantillaVinculadaAsync(
+            System.Data.IDbConnection conexion, System.Data.IDbTransaction transaccion, long idEstado, string radicado)
+        {
+            var contexto = await conexion.QuerySingleOrDefaultAsync<ContextoMarcadorPlantilla>("""
+                SELECT p.Nombre_Plantilla_Radicado AS Tabla, s.id_radicado AS IdRegistro,
+                       t.util_tipo_modulo_envio AS Modulo
+                FROM ra_rad_estados_modulo_radicacion s
+                JOIN system_plantilla_radicado p ON p.id_Plantilla = s.system_plantilla_radicado_id_Plantilla
+                JOIN tipo_doc_entrante t ON t.id_Tipo_Doc_Entrante = s.tipo_doc_entrante_id_Tipo_Doc_Entrante
+                  AND t.system_plantilla_radicado_id_plantilla = p.id_Plantilla
+                WHERE s.id_estado_radicado = @idEstado
+                """, new { idEstado }, transaccion);
+            if (contexto == null) throw new InvalidOperationException("No existe contexto de plantilla para confirmar el vinculo.");
+            if (contexto.Modulo != 2) return;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(contexto.Tabla, "^[A-Za-z_][A-Za-z0-9_]*$"))
+                throw new InvalidOperationException("La tabla de plantilla no es un identificador permitido.");
+            var actual = await conexion.QuerySingleOrDefaultAsync<int?>(
+                $"SELECT Flag_Flow FROM `{contexto.Tabla}` WHERE id_Radicado = @IdRegistro AND Consecutivo_Rad = @radicado FOR UPDATE",
+                new { contexto.IdRegistro, radicado }, transaccion);
+            if (actual == 7) return;
+            if (actual != 2) throw new InvalidOperationException("El marcador de plantilla no admite confirmar el vinculo.");
+            var filas = await conexion.ExecuteAsync(
+                $"UPDATE `{contexto.Tabla}` SET Flag_Flow = 7 WHERE id_Radicado = @IdRegistro AND Consecutivo_Rad = @radicado AND Flag_Flow = 2",
+                new { contexto.IdRegistro, radicado }, transaccion);
+            if (filas != 1) throw new InvalidOperationException("La confirmacion no actualizo exactamente una plantilla.");
+        }
+
+        /// <summary>Consulta la obligatoriedad backend del trámite para autorizar un vínculo sin respuesta, sin ampliar los bloqueos de la transacción existente.</summary>
+        /// <param name="conexion">Conexión DA que mantiene bloqueado el estado exacto del vínculo.</param>
+        /// <param name="transaccion">Transacción DA compartida por la validación y las escrituras del vínculo.</param>
+        /// <param name="idEstado">Estado cuya relación de trámite y plantilla identifica la configuración autoritativa.</param>
+        /// <returns>Verdadero únicamente si existe una configuración relacionada que declara requiere_respuesta igual a cero; ausencia, nulo u otros valores no autorizan.</returns>
+        private static async Task<bool> PermiteVinculoSinRespuestaAsync(
+            System.Data.IDbConnection conexion, System.Data.IDbTransaction transaccion, long idEstado)
+        {
+            var requiereRespuesta = await conexion.QuerySingleOrDefaultAsync<int?>("""
+                SELECT t.requiere_respuesta
+                FROM ra_rad_estados_modulo_radicacion s
+                JOIN tipo_doc_entrante t ON t.id_Tipo_Doc_Entrante = s.tipo_doc_entrante_id_Tipo_Doc_Entrante
+                  AND t.system_plantilla_radicado_id_plantilla = s.system_plantilla_radicado_id_Plantilla
+                WHERE s.id_estado_radicado = @idEstado
+                """, new { idEstado }, transaccion);
+            return requiereRespuesta == 0;
+        }
+
+        private sealed class ContextoMarcadorPlantilla
+        {
+            public string Tabla { get; set; } = string.Empty;
+            public long IdRegistro { get; set; }
+            public int Modulo { get; set; }
         }
 
         private sealed class WorkflowBindingStateRow

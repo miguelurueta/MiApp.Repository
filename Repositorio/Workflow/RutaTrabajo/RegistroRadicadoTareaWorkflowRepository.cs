@@ -54,7 +54,46 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic);
     }
 
-    public sealed class RegistroRadicadoTareaWorkflowRepository : IRegistroRadicadoTareaWorkflowRepository
+    public interface IRegistroWorkflowSinSeleccion
+    {
+        /// <summary>Crea o recupera una tarea Workflow sin selección inicial y sin cambiar el contrato de los consumidores anteriores.</summary>
+        /// <param name="idRuta">Ruta canónica validada por backend.</param>
+        /// <param name="nombreRuta">Nombre validado de la ruta y sufijo de su tabla dinámica.</param>
+        /// <param name="idGabinete">Gabinete configurado para el trámite.</param>
+        /// <param name="idImagen">Imagen inicial opcional; no almacena documentos.</param>
+        /// <param name="idActividadWorkflow">Actividad inicial del grupo del propietario.</param>
+        /// <param name="idUsuarioWorkflow">Identidad Workflow validada del actor.</param>
+        /// <param name="idFlujoTrabajo">Flujo backend o cero para una ruta.</param>
+        /// <param name="idActiovidadFujoTrabajo">Identidad del nodo registrado del flujo, distinta de la actividad.</param>
+        /// <param name="idUsuarioWorkflowFlujoTrabajo">Usuario específico del flujo cuando aplica.</param>
+        /// <param name="estadoActividaModuloRad">Marcador de gestión en Radicación; cero para traspaso de modalidad1.</param>
+        /// <param name="estadoModuloRadicado">Configuración de gestión de respuesta independiente del marcador de Radicación.</param>
+        /// <param name="estadoRecuperacionFlujoTrabajo">Estado inicial de recuperación preparado por backend.</param>
+        /// <param name="relaciones">Mapeo backend con consecutivo definitivo y valores documentales.</param>
+        /// <param name="fechaIni">Fecha operativa capturada para la creación.</param>
+        /// <param name="defaultDbAlias">Alias Workflow autenticado.</param>
+        /// <param name="diagnostic">Causa y commit internos, excluidos de la respuesta pública.</param>
+        /// <param name="tareaEsperada">Vínculo previo de respuesta o cero, usado para rechazar cruces.</param>
+        /// <returns>Tarea creada o recuperada, o fallo conservado en el diagnóstico interno.</returns>
+         Task<AppResponses<RegistroTareaWorkflowResultDto>> RegistrarTareaWorkflowSinSeleccionAsync(
+            int idRuta,
+            string nombreRuta,
+            int idGabinete,
+            int? idImagen,
+            int idActividadWorkflow,
+            int idUsuarioWorkflow,
+            int idFlujoTrabajo,
+            int idActiovidadFujoTrabajo,
+            int idUsuarioWorkflowFlujoTrabajo,
+            int estadoActividaModuloRad,
+            int estadoModuloRadicado,
+            int estadoRecuperacionFlujoTrabajo,
+            IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
+            DateTime fechaIni,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic, long tareaEsperada);
+    }
+
+    public sealed partial class RegistroRadicadoTareaWorkflowRepository : IRegistroRadicadoTareaWorkflowRepository, IRegistroWorkflowSinSeleccion
     {
         private static readonly Regex SafeRouteRegex = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
         private readonly IDbConnectionFactory _dbConnectionFactory;
@@ -83,6 +122,24 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             string defaultDbAlias)
             => await RegistrarTareaWorkflowAsync(idRuta, nombreRuta, idGabinete, idImagen, idActividadWorkflow, idUsuarioWorkflow, idFlujoTrabajo, idActiovidadFujoTrabajo, idUsuarioWorkflowFlujoTrabajo, estadoActividaModuloRad, estadoModuloRadicado, estadoRecuperacionFlujoTrabajo, relaciones, fechaIni, defaultDbAlias, null);
 
+        /// <summary>Conserva la creación anterior con selección inicial para los consumidores existentes.</summary>
+        /// <param name="idRuta">Ruta canónica validada por backend.</param>
+        /// <param name="nombreRuta">Nombre validado de la ruta y sufijo de su tabla dinámica.</param>
+        /// <param name="idGabinete">Gabinete configurado para el trámite.</param>
+        /// <param name="idImagen">Imagen inicial opcional; no almacena documentos.</param>
+        /// <param name="idActividadWorkflow">Actividad inicial del grupo del propietario.</param>
+        /// <param name="idUsuarioWorkflow">Identidad Workflow validada del actor.</param>
+        /// <param name="idFlujoTrabajo">Flujo backend o cero para una ruta.</param>
+        /// <param name="idActiovidadFujoTrabajo">Identidad del nodo registrado del flujo, distinta de la actividad.</param>
+        /// <param name="idUsuarioWorkflowFlujoTrabajo">Usuario específico del flujo cuando aplica.</param>
+        /// <param name="estadoActividaModuloRad">Marcador de gestión en Radicación; cero para traspaso de modalidad1.</param>
+        /// <param name="estadoModuloRadicado">Configuración de gestión de respuesta independiente del marcador de Radicación.</param>
+        /// <param name="estadoRecuperacionFlujoTrabajo">Estado inicial de recuperación preparado por backend.</param>
+        /// <param name="relaciones">Mapeo backend con consecutivo definitivo y valores documentales.</param>
+        /// <param name="fechaIni">Fecha operativa capturada para la creación.</param>
+        /// <param name="defaultDbAlias">Alias Workflow autenticado.</param>
+        /// <param name="diagnostic">Causa y commit internos, excluidos de la respuesta pública.</param>
+        /// <returns>Tarea creada o recuperada, o fallo conservado en el diagnóstico interno.</returns>
         public async Task<AppResponses<RegistroTareaWorkflowResultDto>> RegistrarTareaWorkflowAsync(
             int idRuta,
             string nombreRuta,
@@ -99,6 +156,81 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
             IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
             DateTime fechaIni,
             string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic)
+            => await RegistrarTareaWorkflowConSeleccionAsync(idRuta, nombreRuta, idGabinete, idImagen, idActividadWorkflow, idUsuarioWorkflow, idFlujoTrabajo, idActiovidadFujoTrabajo, idUsuarioWorkflowFlujoTrabajo, estadoActividaModuloRad, estadoModuloRadicado, estadoRecuperacionFlujoTrabajo, relaciones, fechaIni, defaultDbAlias, diagnostic, true, 0);
+
+        /// <summary>Crea o recupera de forma idempotente la tarea de modalidad1, con marcador0 y selección nula.</summary>
+        /// <param name="idRuta">Ruta canónica validada por backend.</param>
+        /// <param name="nombreRuta">Nombre validado de la ruta y sufijo de su tabla dinámica.</param>
+        /// <param name="idGabinete">Gabinete configurado para el trámite.</param>
+        /// <param name="idImagen">Imagen inicial opcional; no almacena documentos.</param>
+        /// <param name="idActividadWorkflow">Actividad inicial del grupo del propietario.</param>
+        /// <param name="idUsuarioWorkflow">Identidad Workflow validada del actor.</param>
+        /// <param name="idFlujoTrabajo">Flujo backend o cero para una ruta.</param>
+        /// <param name="idActiovidadFujoTrabajo">Identidad del nodo registrado del flujo, distinta de la actividad.</param>
+        /// <param name="idUsuarioWorkflowFlujoTrabajo">Usuario específico del flujo cuando aplica.</param>
+        /// <param name="estadoActividaModuloRad">Marcador de gestión en Radicación; cero para traspaso de modalidad1.</param>
+        /// <param name="estadoModuloRadicado">Configuración de gestión de respuesta independiente del marcador de Radicación.</param>
+        /// <param name="estadoRecuperacionFlujoTrabajo">Estado inicial de recuperación preparado por backend.</param>
+        /// <param name="relaciones">Mapeo backend con consecutivo definitivo y valores documentales.</param>
+        /// <param name="fechaIni">Fecha operativa capturada para la creación.</param>
+        /// <param name="defaultDbAlias">Alias Workflow autenticado.</param>
+        /// <param name="diagnostic">Causa y commit internos, excluidos de la respuesta pública.</param>
+        /// <param name="tareaEsperada">Vínculo previo de respuesta o cero, usado para rechazar cruces.</param>
+        /// <returns>Tarea creada o recuperada, o fallo conservado en el diagnóstico interno.</returns>
+        public async Task<AppResponses<RegistroTareaWorkflowResultDto>> RegistrarTareaWorkflowSinSeleccionAsync(
+            int idRuta,
+            string nombreRuta,
+            int idGabinete,
+            int? idImagen,
+            int idActividadWorkflow,
+            int idUsuarioWorkflow,
+            int idFlujoTrabajo,
+            int idActiovidadFujoTrabajo,
+            int idUsuarioWorkflowFlujoTrabajo,
+            int estadoActividaModuloRad,
+            int estadoModuloRadicado,
+            int estadoRecuperacionFlujoTrabajo,
+            IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
+            DateTime fechaIni,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic, long tareaEsperada)
+            => await RegistrarTareaWorkflowConSeleccionAsync(idRuta, nombreRuta, idGabinete, idImagen, idActividadWorkflow, idUsuarioWorkflow, idFlujoTrabajo, idActiovidadFujoTrabajo, idUsuarioWorkflowFlujoTrabajo, estadoActividaModuloRad, estadoModuloRadicado, estadoRecuperacionFlujoTrabajo, relaciones, fechaIni, defaultDbAlias, diagnostic, false, tareaEsperada);
+
+        /// <summary>Comparte la transacción de creación y separa explícitamente la selección y recuperación del traspaso.</summary>
+        /// <param name="idRuta">Ruta canónica validada por backend.</param>
+        /// <param name="nombreRuta">Nombre validado de la ruta y sufijo de su tabla dinámica.</param>
+        /// <param name="idGabinete">Gabinete configurado para el trámite.</param>
+        /// <param name="idImagen">Imagen inicial opcional; no almacena documentos.</param>
+        /// <param name="idActividadWorkflow">Actividad inicial del grupo del propietario.</param>
+        /// <param name="idUsuarioWorkflow">Identidad Workflow validada del actor.</param>
+        /// <param name="idFlujoTrabajo">Flujo backend o cero para una ruta.</param>
+        /// <param name="idActiovidadFujoTrabajo">Identidad del nodo registrado del flujo, distinta de la actividad.</param>
+        /// <param name="idUsuarioWorkflowFlujoTrabajo">Usuario específico del flujo cuando aplica.</param>
+        /// <param name="estadoActividaModuloRad">Marcador de gestión en Radicación; cero para traspaso de modalidad1.</param>
+        /// <param name="estadoModuloRadicado">Configuración de gestión de respuesta independiente del marcador de Radicación.</param>
+        /// <param name="estadoRecuperacionFlujoTrabajo">Estado inicial de recuperación preparado por backend.</param>
+        /// <param name="relaciones">Mapeo backend con consecutivo definitivo y valores documentales.</param>
+        /// <param name="fechaIni">Fecha operativa capturada para la creación.</param>
+        /// <param name="defaultDbAlias">Alias Workflow autenticado.</param>
+        /// <param name="diagnostic">Causa y commit internos, excluidos de la respuesta pública.</param>
+        /// <param name="seleccionarInicialmente">Conserva selección de consumidores anteriores; falso para modalidad1.</param>
+        /// <param name="tareaEsperada">Vínculo previo de respuesta o cero, usado para rechazar cruces.</param>
+        /// <returns>Tarea creada o recuperada, o fallo conservado en el diagnóstico interno.</returns>
+        private async Task<AppResponses<RegistroTareaWorkflowResultDto>> RegistrarTareaWorkflowConSeleccionAsync(
+            int idRuta,
+            string nombreRuta,
+            int idGabinete,
+            int? idImagen,
+            int idActividadWorkflow,
+            int idUsuarioWorkflow,
+            int idFlujoTrabajo,
+            int idActiovidadFujoTrabajo,
+            int idUsuarioWorkflowFlujoTrabajo,
+            int estadoActividaModuloRad,
+            int estadoModuloRadicado,
+            int estadoRecuperacionFlujoTrabajo,
+            IReadOnlyCollection<RelacionCamposRutaWorklflowDto> relaciones,
+            DateTime fechaIni,
+            string defaultDbAlias, DatabaseOperationDiagnostics? diagnostic, bool seleccionarInicialmente, long tareaEsperada)
         {
             if (idRuta <= 0) return Validation("idRuta", "IdRuta requerido");
             if (string.IsNullOrWhiteSpace(nombreRuta)) return Validation("nombreRuta", "NombreRuta requerido");
@@ -125,6 +257,17 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
 
                 paso = "Q01";
                 await ValidateRouteAsync(conn, trans, idRuta, rutaNormalizada);
+
+                if (!seleccionarInicialmente)
+                {
+                    if (estadoActividaModuloRad != 0) throw new InvalidOperationException("El traspaso Workflow requiere marcador cero.");
+                    var existente = await BloquearRutaYRecuperarTareaDelRadicadoAsync(conn, trans, idRuta, rutaNormalizada, idGabinete, idUsuarioWorkflow, idActividadWorkflow, idFlujoTrabajo, idActiovidadFujoTrabajo, idUsuarioWorkflowFlujoTrabajo, relaciones, tareaEsperada);
+                    if (existente > 0)
+                    {
+                        diagnostic?.AttemptCommit(); trans.Commit(); diagnostic?.ConfirmCommit();
+                        return new AppResponses<RegistroTareaWorkflowResultDto> { success = true, message = "OK", data = new RegistroTareaWorkflowResultDto { idTareaWorkflow = existente }, errors = [] };
+                    }
+                }
 
                 paso = "Q02";
                 var inicio = new InicioTareasWorkflow
@@ -156,7 +299,7 @@ namespace MiApp.Repository.Repositorio.Workflow.RutaTrabajo
                     Inicio_Tareas_Workflow_id_Tarea = lastInsertId,
                     Id_Actividad = idActividadWorkflow,
                     FECHA_INICIO = fechaIni,
-                    FECHA_SELECCION = fechaIni,
+                    FECHA_SELECCION = seleccionarInicialmente ? fechaIni : null,
                     Duracion_Inicio_Seleccion = 0,
                     ESTADO_PRIORIDAD = 0,
                     ESTADO_TAREA = 0,

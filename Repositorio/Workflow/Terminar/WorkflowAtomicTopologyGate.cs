@@ -17,10 +17,17 @@ public enum WorkflowTopologyFailure
     CrossSchemaPrivilegeUnavailable = 6
 }
 
+/// <summary>Solicitud interna del servidor para comprobar si el plan Workflow/DA cabe en una transacción.</summary>
+/// <param name="WorkflowAlias">Alias Workflow autorizado.</param>
+/// <param name="RadicacionAlias">Alias DA autorizado únicamente cuando aplica una actualización.</param>
+/// <param name="RequiresRadicacionUpdate">Indica si el plan debe modificar DA junto con Workflow.</param>
 public sealed record TrustedWorkflowTopologyRequest(
     string WorkflowAlias,
     string? RadicacionAlias,
-    bool RequiresRadicacionUpdate);
+    bool RequiresRadicacionUpdate)
+{
+    public bool RequiresManualRadicacionContext { get; init; }
+}
 
 public sealed record WorkflowTopologyGateResult(
     bool IsEligible,
@@ -72,6 +79,10 @@ public sealed class WorkflowAtomicTopologyGate : IWorkflowAtomicTopologyGate
         _dialect = dialect;
     }
 
+    /// <summary>Comprueba dominio transaccional y metadatos antes de permitir escrituras; amplía las tablas exigidas solo para el contexto manual inicial.</summary>
+    /// <param name="request">Alias y necesidades internas acreditados en la preparación del servidor.</param>
+    /// <param name="cancellationToken">Cancelación de la comprobación de topología.</param>
+    /// <returns>Topología elegible de una conexión o motivo de rechazo sin escribir datos de negocio.</returns>
     public async Task<WorkflowTopologyGateResult> ResolveAsync(
         TrustedWorkflowTopologyRequest request,
         CancellationToken cancellationToken)
@@ -100,7 +111,8 @@ public sealed class WorkflowAtomicTopologyGate : IWorkflowAtomicTopologyGate
             var resolution = _dialect.CreateUnverifiedTopology(
                 request, workflowConnectionString, radicacionConnectionString);
             if (!resolution.IsEligible || resolution.Topology is null) return resolution;
-            var unverifiedTopology = resolution.Topology;
+            var unverifiedTopology = resolution.Topology with
+            { RequiresManualRadicacionContext = request.RequiresManualRadicacionContext };
 
             var metadata = await _metadataReader.ReadAsync(
                 workflowConnectionString,
@@ -197,6 +209,11 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
         "fecha_expiracion"
     ];
 
+    /// <summary>Consulta motores, contrato de idempotencia y permisos; exige contexto DA transaccional cuando el plan manual lo necesita.</summary>
+    /// <param name="workflowConnectionString">Conexión resuelta internamente; no se publica ni registra.</param>
+    /// <param name="topology">Esquemas y necesidades de la transacción autorizada.</param>
+    /// <param name="cancellationToken">Cancelación de lectura de metadatos.</param>
+    /// <returns>Comprobaciones reales de tablas, contrato y permisos del servidor MySQL.</returns>
     public async Task<WorkflowTopologyMetadata> ReadAsync(
         string workflowConnectionString,
         WorkflowAtomicTopology topology,
@@ -205,6 +222,10 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
         await using var connection = new MySqlConnection(workflowConnectionString);
         await connection.OpenAsync(cancellationToken);
 
+        var radicacionTables = topology.RequiresManualRadicacionContext
+            ? new[] { RadicacionTable, "tipo_doc_entrante", "system_plantilla_radicado", "remit_dest_interno", "usuario_radicador", "permisos_plantilla" }
+            : new[] { RadicacionTable };
+
         var tableRows = await connection.QueryAsync<TableEngineRow>(new CommandDefinition(
             """
             SELECT table_schema AS SchemaName, table_name AS TableName, engine AS Engine
@@ -212,7 +233,7 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
             WHERE (table_schema = @WorkflowSchema AND table_name IN @WorkflowTables)
                OR (@RequiresRadicacionUpdate = 1
                    AND table_schema = @RadicacionSchema
-                   AND table_name = @RadicacionTable);
+                   AND table_name IN @RadicacionTables);
             """,
             new
             {
@@ -220,7 +241,7 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
                 WorkflowTables,
                 topology.RequiresRadicacionUpdate,
                 topology.RadicacionSchema,
-                RadicacionTable
+                RadicacionTables = radicacionTables
             },
             cancellationToken: cancellationToken));
 
@@ -229,10 +250,10 @@ public sealed class MySqlWorkflowTopologyMetadataReader : IWorkflowTopologyMetad
                 && string.Equals(row.TableName, table, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(row.Engine, "InnoDB", StringComparison.OrdinalIgnoreCase)));
 
-        var radicacionTableIsInnoDb = !topology.RequiresRadicacionUpdate || tableRows.Any(row =>
+        var radicacionTableIsInnoDb = !topology.RequiresRadicacionUpdate || radicacionTables.All(table => tableRows.Any(row =>
             string.Equals(row.SchemaName, topology.RadicacionSchema, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(row.TableName, RadicacionTable, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(row.Engine, "InnoDB", StringComparison.OrdinalIgnoreCase));
+            && string.Equals(row.TableName, table, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(row.Engine, "InnoDB", StringComparison.OrdinalIgnoreCase)));
 
         var idempotencyColumns = await connection.QueryAsync<string>(new CommandDefinition(
             """

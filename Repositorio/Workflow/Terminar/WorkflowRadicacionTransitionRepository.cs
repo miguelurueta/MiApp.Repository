@@ -9,6 +9,7 @@ public sealed record TrustedRadicacionStateTransition(long RadicacionStateId, lo
     public long ResponseId { get; init; }
     public int WorkflowRouteId { get; init; }
     public bool BindLegacyResponse { get; init; }
+    public ContextoConfiableEnvioInicialRadicacion? ContextoInicialManual { get; init; }
 }
 
 public interface IWorkflowRadicacionTransitionStore
