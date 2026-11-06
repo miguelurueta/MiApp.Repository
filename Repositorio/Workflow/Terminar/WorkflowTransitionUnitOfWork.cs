@@ -65,11 +65,23 @@ public interface IWorkflowMySqlTransactionSessionFactory
         CancellationToken cancellationToken);
 }
 
+/// <summary>Capacidad explícita de aislamiento para impedir vínculos fantasma durante el envío inicial DA.</summary>
+public interface IWorkflowMySqlInitialRadicacionSessionFactory
+{
+    /// <summary>Abre una única sesión serializable para Workflow y Radicación del mismo servidor.</summary>
+    /// <param name="workflowAlias">Alias Workflow resuelto y verificado por el servidor.</param>
+    /// <param name="cancellationToken">Cancelación de la apertura de conexión y transacción.</param>
+    /// <returns>Sesión propietaria de una transacción serializable; el UoW controla commit y rollback.</returns>
+    Task<IWorkflowMySqlTransactionSession> AbrirSesionEnvioInicialRadicacionAsync(
+        string workflowAlias, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Opens the server-configured workflow alias once and owns the matching
 /// MySqlTransaction. It never receives connection strings from a caller.
 /// </summary>
-public sealed class MySqlWorkflowTransactionSessionFactory : IWorkflowMySqlTransactionSessionFactory
+public sealed class MySqlWorkflowTransactionSessionFactory : IWorkflowMySqlTransactionSessionFactory,
+    IWorkflowMySqlInitialRadicacionSessionFactory
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
 
@@ -78,8 +90,29 @@ public sealed class MySqlWorkflowTransactionSessionFactory : IWorkflowMySqlTrans
         _dbConnectionFactory = dbConnectionFactory;
     }
 
-    public async Task<IWorkflowMySqlTransactionSession> OpenAsync(
+    /// <summary>Conserva el aislamiento ReadCommitted de las terminaciones Workflow ordinarias y gestionadas.</summary>
+    /// <param name="workflowAlias">Alias confiable de la conexión Workflow.</param>
+    /// <param name="cancellationToken">Cancelación de la apertura.</param>
+    /// <returns>Sesión transaccional ordinaria compatible con el contrato existente.</returns>
+    public Task<IWorkflowMySqlTransactionSession> OpenAsync(string workflowAlias, CancellationToken cancellationToken) =>
+        AbrirSesionWorkflowAsync(workflowAlias, IsolationLevel.ReadCommitted, cancellationToken);
+
+    /// <summary>Abre la sesión serializable que protege de vínculos fantasma el envío inicial manual de Radicación.</summary>
+    /// <param name="workflowAlias">Alias Workflow confiable de la topología elegible.</param>
+    /// <param name="cancellationToken">Cancelación de la apertura.</param>
+    /// <returns>Sesión MySQL de una sola conexión y transacción serializable.</returns>
+    public Task<IWorkflowMySqlTransactionSession> AbrirSesionEnvioInicialRadicacionAsync(
+        string workflowAlias, CancellationToken cancellationToken) =>
+        AbrirSesionWorkflowAsync(workflowAlias, IsolationLevel.Serializable, cancellationToken);
+
+    /// <summary>Abre y entrega una conexión/transacción del aislamiento elegido; libera recursos si la apertura falla.</summary>
+    /// <param name="workflowAlias">Alias resuelto por el servidor.</param>
+    /// <param name="aislamiento">Aislamiento interno fijado por el recorrido ordinario o de envío inicial.</param>
+    /// <param name="cancellationToken">Cancelación de conexión y transacción.</param>
+    /// <returns>Sesión MySQL propietaria de los recursos abiertos.</returns>
+    private async Task<IWorkflowMySqlTransactionSession> AbrirSesionWorkflowAsync(
         string workflowAlias,
+        IsolationLevel aislamiento,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
@@ -102,7 +135,7 @@ public sealed class MySqlWorkflowTransactionSessionFactory : IWorkflowMySqlTrans
             }
 
             var rawTransaction = await mySqlConnection
-                .BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken)
+                .BeginTransactionAsync(aislamiento, cancellationToken)
                 .ConfigureAwait(false);
 
             if (rawTransaction is not MySqlTransaction mySqlTransaction)
@@ -144,6 +177,11 @@ public sealed class MySqlWorkflowTransitionUnitOfWork : IWorkflowTransitionUnitO
         _sessionFactory = sessionFactory;
     }
 
+    /// <summary>Ejecuta la transición en una sola sesión y revierte fallos; el envío inicial manual usa aislamiento serializable.</summary>
+    /// <param name="topology">Topología y necesidad de contexto DA acreditadas por el servidor.</param>
+    /// <param name="operation">Operación que comparte conexión y transacción con todos sus repositorios.</param>
+    /// <param name="cancellationToken">Cancelación de la operación completa.</param>
+    /// <returns>Resultado confirmado, o propaga el error principal con evidencia de rollback/cleanup.</returns>
     public async Task<T> ExecuteAsync<T>(
         WorkflowAtomicTopology topology,
         Func<WorkflowTransitionScope, CancellationToken, Task<T>> operation,
@@ -161,9 +199,11 @@ public sealed class MySqlWorkflowTransitionUnitOfWork : IWorkflowTransitionUnitO
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var session = await _sessionFactory
-            .OpenAsync(topology.WorkflowAlias, cancellationToken)
-            .ConfigureAwait(false);
+        var session = topology.RequiresManualRadicacionContext
+            ? _sessionFactory is IWorkflowMySqlInitialRadicacionSessionFactory initialFactory
+                ? await initialFactory.AbrirSesionEnvioInicialRadicacionAsync(topology.WorkflowAlias, cancellationToken).ConfigureAwait(false)
+                : throw new InvalidOperationException("An initial Radicacion isolation capability is required.")
+            : await _sessionFactory.OpenAsync(topology.WorkflowAlias, cancellationToken).ConfigureAwait(false);
 
         var scope = new WorkflowTransitionScope(session.Connection, session.Transaction);
         Exception? primaryFailure = null;

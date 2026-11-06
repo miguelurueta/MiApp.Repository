@@ -59,13 +59,32 @@ public sealed class DapperCrudWorkflowSuccessorTaskStore(
     };
 }
 
+/// <summary>Actualiza DA en la transacción Workflow y revalida el contexto inicial manual cuando el plan lo exige.</summary>
+/// <param name="crud">CRUD transaccional que informa la cantidad exacta de filas afectadas.</param>
+/// <param name="dialect">Calificación de tablas por proveedor.</param>
+/// <param name="radicacionManualContextRepository">Revalidación de contexto manual, registrada obligatoriamente en producción.</param>
 public sealed class DapperCrudWorkflowRadicacionTransitionStore(
     IDapperCrudTransactionalEngine crud,
-    IWorkflowDatabaseDialect dialect) : IWorkflowRadicacionTransitionStore
+    IWorkflowDatabaseDialect dialect,
+    IWorkflowRadicacionManualContextRepository? radicacionManualContextRepository = null) : IWorkflowRadicacionTransitionStore
 {
+    /// <summary>Revalida el envío manual y aplica el cambio DA condicionado; conserva el enlace gestionado existente.</summary>
+    /// <param name="topology">Topología confiable que califica el esquema DA de la sesión.</param>
+    /// <param name="transition">Estado esperado/destino y contexto interno preparado por el servidor.</param>
+    /// <param name="scope">Conexión y transacción únicas del motor Workflow.</param>
+    /// <param name="cancellationToken">Cancelación de revalidación y escritura.</param>
+    /// <returns>Cantidad real de filas DA actualizadas; el repositorio superior exige exactamente una.</returns>
     public async Task<int> UpdateAsync(WorkflowAtomicTopology topology, TrustedRadicacionStateTransition transition, WorkflowTransitionScope scope, CancellationToken cancellationToken)
     {
         var schema = topology.RadicacionSchema ?? throw new InvalidOperationException("Trusted DA schema required.");
+        if (transition.ContextoInicialManual is not null)
+        {
+            if (radicacionManualContextRepository is null)
+                throw new WorkflowPersistenceFailureException(WorkflowFailureOperation.UpdateRadicacion,
+                    failureCause: WorkflowFailureCause.RadicacionConfigurationInvalid);
+            await radicacionManualContextRepository.RevalidarContextoInicialAsync(
+                topology, transition.ContextoInicialManual, scope, cancellationToken).ConfigureAwait(false);
+        }
         var result = await crud.UpdateExactBeginTransV2Async(new QueryOptions
         {
             TableName = dialect.RadicacionCrudTable(schema, "ra_rad_estados_modulo_radicacion"),

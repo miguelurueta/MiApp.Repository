@@ -56,6 +56,11 @@ public sealed class MySqlWorkflowDatabaseDialect : IWorkflowDatabaseDialect
     public string QuoteQualifiedName(string schema, string objectName) =>
         $"{QuoteIdentifier(schema)}.{QuoteIdentifier(objectName)}";
 
+    /// <summary>Consulta el contrato de la topología MySQL y los motores de las tablas requeridas por el plan.</summary>
+    /// <param name="connection">Conexión MySQL abierta por la infraestructura.</param>
+    /// <param name="topology">Esquemas y necesidades DA acreditados por el servidor.</param>
+    /// <param name="cancellationToken">Cancelación de las consultas de metadatos.</param>
+    /// <returns>Estado del contrato de tablas, idempotencia y permisos sin modificar datos de negocio.</returns>
     public async Task<WorkflowTopologyMetadata> ReadMetadataAsync(
         IDbConnection connection, WorkflowAtomicTopology topology, CancellationToken cancellationToken)
     {
@@ -63,21 +68,25 @@ public sealed class MySqlWorkflowDatabaseDialect : IWorkflowDatabaseDialect
             throw new InvalidOperationException("MySQL connection required.");
         cancellationToken.ThrowIfCancellationRequested();
 
+        var radicacionTables = topology.RequiresManualRadicacionContext
+            ? new[] { "ra_rad_estados_modulo_radicacion", "tipo_doc_entrante", "system_plantilla_radicado", "remit_dest_interno", "usuario_radicador", "permisos_plantilla" }
+            : new[] { "ra_rad_estados_modulo_radicacion" };
+
         var tables = (await connection.QueryAsync<TableRow>(new CommandDefinition(
             """
             SELECT table_schema AS SchemaName, table_name AS TableName, engine AS Engine
             FROM information_schema.tables
             WHERE (table_schema=@WorkflowSchema AND table_name IN @WorkflowTables)
                OR (@RequiresRadicacionUpdate=1 AND table_schema=@RadicacionSchema
-                   AND table_name='ra_rad_estados_modulo_radicacion');
+                   AND table_name IN @RadicacionTables);
             """,
-            new { topology.WorkflowSchema, WorkflowTables, topology.RequiresRadicacionUpdate, topology.RadicacionSchema },
+            new { topology.WorkflowSchema, WorkflowTables, topology.RequiresRadicacionUpdate, topology.RadicacionSchema, RadicacionTables = radicacionTables },
             cancellationToken: cancellationToken))).ToArray();
         var workflowReady = WorkflowTables.All(name => tables.Any(row =>
             Same(row.SchemaName, topology.WorkflowSchema) && Same(row.TableName, name) && Same(row.Engine, "InnoDB")));
-        var radicacionReady = !topology.RequiresRadicacionUpdate || tables.Any(row =>
-            Same(row.SchemaName, topology.RadicacionSchema) && Same(row.TableName, "ra_rad_estados_modulo_radicacion")
-            && Same(row.Engine, "InnoDB"));
+        var radicacionReady = !topology.RequiresRadicacionUpdate || radicacionTables.All(name => tables.Any(row =>
+            Same(row.SchemaName, topology.RadicacionSchema) && Same(row.TableName, name)
+            && Same(row.Engine, "InnoDB")));
 
         var contract = await connection.QuerySingleAsync<ContractRow>(new CommandDefinition(
             """
