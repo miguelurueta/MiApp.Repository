@@ -1,4 +1,4 @@
-﻿using Dapper;
+using Dapper;
 using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Radicacion.Tramite;
 using MiApp.DTOs.DTOs.Utilidades;
@@ -325,9 +325,11 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         nombreTablaPlantilla));
                 }
                 var idEstadoRadicado = 0;
+                int? direccionPersistida = null;
+                int? idTramitePersistido = null;
                 if (decision.EjecutaQ08)
                 {
-                    idEstadoRadicado = await ExecuteQWithResultAsync("Q08", () => InsertarEstadoInicialRadicacionAsync(
+                    var estadoInsertado = await ExecuteQWithResultAsync("Q08", () => InsertarEstadoInicialRadicacionAsync(
                         conn,
                         trans,
                         request,
@@ -337,6 +339,9 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         idRadicadoPlantilla,
                         nuevoConsecutivo,
                         consecutivoRadicadoTexto));
+                    idEstadoRadicado = estadoInsertado.IdEstado;
+                    direccionPersistida = estadoInsertado.Direccion;
+                    idTramitePersistido = estadoInsertado.IdTramite;
                 }
 
                 if (decision.EjecutaQ09)
@@ -344,11 +349,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     await ExecuteQAsync("Q09", () => ExecuteQ09InsertPqrAsync(conn, trans, request, idUsuarioRadicador, idRadicadoPlantilla, nuevoConsecutivo));
                 }
 
-                diagnosticoPersistencia.AttemptCommit();
-                trans.Commit();
-                diagnosticoPersistencia.ConfirmCommit();
-
-                return new AppResponses<RegistrarRadicacionEntranteResponseDto>
+                // Preparar la proyección antes del commit: un fallo de preparación no oculta un alta ya confirmada.
+                var respuestaConfirmada = new AppResponses<RegistrarRadicacionEntranteResponseDto>
                 {
                     success = true,
                     message = "OK",
@@ -363,6 +365,18 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                             IdEstadoRadicado = idEstadoRadicado
                         },
                         EstadoAsignacion = "Registrado",
+                        PlantillaId = request.IdPlantilla,
+                        TipoPlantillaId = direccionPersistida,
+                        EstadoActual = idEstadoRadicado > 0 ? 0 : null,
+                        ContextoDocumental = idEstadoRadicado > 0 ? new RadicacionPendienteContextoDocumentalDto
+                        {
+                            IdTipoTramite = idTramitePersistido > 0 ? idTramitePersistido : null,
+                            IdGabinete = citaEstructuraTipoDoEntrante.id_gabinete,
+                            NombreGabinete = citaEstructuraTipoDoEntrante.nombre_gabinete_workflow,
+                            NombreTramite = citaEstructuraTipoDoEntrante.nombre_tramite ?? citaEstructuraTipoDoEntrante.Descripcion_Doc,
+                            UtilEstadoPendienteRad = estructuraPlantilla.util_estado_pendiente_rad == 1,
+                            IdRutaWorkflowConfigurada = citaEstructuraTipoDoEntrante.id_ruta > 0 ? citaEstructuraTipoDoEntrante.id_ruta : null
+                        } : null,
                         Alertas = [],
                         MetadataOperativa = new Dictionary<string, object?>
                         {
@@ -377,6 +391,10 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                         }
                     }
                 };
+                diagnosticoPersistencia.AttemptCommit();
+                trans.Commit();
+                diagnosticoPersistencia.ConfirmCommit();
+                return respuestaConfirmada;
             }
             catch (Exception ex)
             {
@@ -822,8 +840,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         /// <param name="idRadicadoPlantilla">Identificador de la fila documental ya registrada.</param>
         /// <param name="consecutivo">Numero consecutivo generado para el registro.</param>
         /// <param name="consecutivoRadicadoTexto">Consecutivo completo generado por backend.</param>
-        /// <returns>Identificador o resultado funcional del registro, conforme al contrato de esta etapa.</returns>
-        private async Task<int> InsertarEstadoInicialRadicacionAsync(
+        /// <returns>Identificador insertado y valores de trámite y dirección realmente incluidos en el INSERT; nulos cuando la columna no existe.</returns>
+        private async Task<(int IdEstado, int? Direccion, int? IdTramite)> InsertarEstadoInicialRadicacionAsync(
             IDbConnection conn,
             IDbTransaction trans,
             RegistrarRadicacionEntranteRequestDto request,
@@ -860,7 +878,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
                 if (columnas.Count == 0)
                 {
-                    return 0;
+                    return (0, null, null);
                 }
 
                 var sql = $"""
@@ -873,12 +891,24 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     """;
 
                 var idEstadoRadicado = await conn.ExecuteScalarAsync<int?>(sql, parametros, trans);
-                return idEstadoRadicado ?? 0;
+                return (idEstadoRadicado ?? 0,
+                    LeerEnteroEstadoInsertado(parametros, "tipo_plantilla_radicado"),
+                    LeerEnteroEstadoInsertado(parametros, "tipo_doc_entrante_id_Tipo_Doc_Entrante"));
             }
             catch (Exception ex)
             {
                 throw new InvalidOperationException($"InsertarEstadoInicialRadicacionAsync fallo: {ex.Message}", ex);
             }
+        }
+
+        /// <summary>Lee un valor entero de los parámetros efectivamente incluidos en Q08, sin sustituir columnas ausentes.</summary>
+        /// <param name="parametros">Parámetros utilizados para insertar el estado dentro de la transacción.</param>
+        /// <param name="columna">Nombre de columna canónica cuya presencia se debe acreditar.</param>
+        /// <returns>Valor insertado o nulo si la columna no fue incluida.</returns>
+        private static int? LeerEnteroEstadoInsertado(DynamicParameters parametros, string columna)
+        {
+            var nombre = GetParamName(columna);
+            return parametros.ParameterNames.Contains(nombre) ? parametros.Get<int?>(nombre) : null;
         }
 
         private static async Task ExecuteQ09InsertPqrAsync(

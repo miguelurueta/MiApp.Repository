@@ -51,6 +51,10 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             _dbConnectionFactory = dbConnectionFactory;
         }
 
+        /// <summary>Consulta el estado solicitado y conserva su propietario, plantilla, clave de trámite, clasificación y dirección por separado.</summary>
+        /// <param name="idEstadoRadicado">Identificador exacto del estado que el servicio validará antes de la toma.</param>
+        /// <param name="defaultDbAlias">Alias autenticado de Radicación.</param>
+        /// <returns>Estado encontrado o fallo controlado compatible con el contrato existente.</returns>
         public async Task<AppResponses<TomarRadicadoPendienteRegistroRow>> SolicitaRegistro(
             long idEstadoRadicado,
             string defaultDbAlias)
@@ -76,7 +80,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             try
             {
                 var result = await _dapperCrudEngine.GetAllAsync<TomarRadicadoPendienteRegistroRow>(
-                    BuildSelectOptions(idEstadoRadicado, defaultDbAlias));
+                    ConstruirConsultaRegistroPendiente(idEstadoRadicado, defaultDbAlias));
                 if (!result.Success)
                 {
                     var diagnostic = new DatabaseOperationDiagnostics();
@@ -245,7 +249,11 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
         }
 
-        private static QueryOptions BuildSelectOptions(long idEstadoRadicado, string defaultDbAlias)
+        /// <summary>Construye la lectura parametrizada del estado solicitado con clave concreta, clasificación interna y dirección separadas.</summary>
+        /// <param name="idEstadoRadicado">Identificador exacto del estado; el servicio verifica propietario y plantilla antes de tomarlo.</param>
+        /// <param name="defaultDbAlias">Alias DA autenticado de la consulta.</param>
+        /// <returns>Consulta de un registro con las proyecciones necesarias para validar y responder la toma.</returns>
+        private static QueryOptions ConstruirConsultaRegistroPendiente(long idEstadoRadicado, string defaultDbAlias)
         {
             return new QueryOptions
             {
@@ -259,6 +267,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     "ra_rad_estados_modulo_radicacion.estado AS Estado",
                     "ra_rad_estados_modulo_radicacion.id_usuario_radicado AS IdUsuarioRadicador",
                     "ra_rad_estados_modulo_radicacion.system_plantilla_radicado_id_Plantilla AS IdPlantilla",
+                    "ra_rad_estados_modulo_radicacion.tipo_plantilla_radicado AS TipoPlantillaRadicado",
                     "ra_rad_estados_modulo_radicacion.tipo_doc_entrante_id_Tipo_Doc_Entrante AS IdTipoDocEntrante",
                     "COALESCE(ra_rad_estados_modulo_radicacion.remitente, '') AS Remitente",
                     "COALESCE(tde.Descripcion_Doc, '') AS Tramite",
@@ -437,6 +446,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         public int Estado { get; set; }
         public int IdUsuarioRadicador { get; set; }
         public int IdPlantilla { get; set; }
+        /// <summary>Dirección efectivamente persistida en el estado; nulo o desconocido no equivale a entrante.</summary>
+        public int? TipoPlantillaRadicado { get; set; }
         public int? IdTipoDocEntrante { get; set; }
         public string? Remitente { get; set; }
         public string? Tramite { get; set; }
