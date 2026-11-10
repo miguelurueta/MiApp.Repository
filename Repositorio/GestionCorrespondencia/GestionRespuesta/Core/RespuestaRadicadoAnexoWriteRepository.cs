@@ -17,6 +17,7 @@ using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Validation;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Workflow;
 using MiApp.Models.Models.GestorDocumental.AlmacenamientoDocumental.Xml;
 using MiApp.Repository.DataAccess;
+using MiApp.Repository.Repositorio.DataAccess;
 
 namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.Core
 {
@@ -57,6 +58,11 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.C
             _engine = engine;
         }
 
+        /// <summary>Consulta y bloquea la respuesta que recibirá el anexo.</summary>
+        /// <param name="idRespuestaRadicado">Identificador positivo de la respuesta.</param>
+        /// <param name="connection">Conexión abierta del almacenamiento.</param>
+        /// <param name="transaction">Transacción activa del llamador.</param>
+        /// <returns>Fila encontrada o null si no existe.</returns>
         public async Task<StorageAnexoRespuestaParentValidationRow?> ValidateRespuestaRadicadoAsync(
             long idRespuestaRadicado,
             IDbConnection connection,
@@ -94,12 +100,19 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.C
 
             if (result == null || !result.Success)
             {
-                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible validar ra_respuesta_radicado");
+                throw CrearFalloDePersistencia("ValidateParent", result?.Cause);
             }
 
             return result.Data?.FirstOrDefault();
         }
 
+        /// <summary>Busca una relación de anexo que ya esté registrada.</summary>
+        /// <param name="idRespuestaRadicado">Identificador de la respuesta.</param>
+        /// <param name="idAlmacen">Identificador de almacenamiento.</param>
+        /// <param name="nombreGabinete">Gabinete asociado al documento.</param>
+        /// <param name="connection">Conexión abierta del almacenamiento.</param>
+        /// <param name="transaction">Transacción activa del llamador.</param>
+        /// <returns>Relación encontrada o null.</returns>
         public async Task<StorageAnexoRespuestaExistingRow?> ExistsAnexoRespuestaAsync(
             long idRespuestaRadicado,
             long idAlmacen,
@@ -150,12 +163,21 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.C
 
             if (result == null || !result.Success)
             {
-                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible validar duplicado ra_anexos_respuesta");
+                throw CrearFalloDePersistencia("CheckDuplicate", result?.Cause);
             }
 
             return result.Data?.FirstOrDefault();
         }
 
+        /// <summary>Registra la relación de anexo con la conexión y transacción del almacenamiento.</summary>
+        /// <param name="idRespuestaRadicado">Identificador de la respuesta.</param>
+        /// <param name="idAlmacen">Identificador de almacenamiento.</param>
+        /// <param name="nombreGabinete">Gabinete asociado al documento.</param>
+        /// <param name="nombreArchivo">Nombre del archivo en la relación.</param>
+        /// <param name="connection">Conexión abierta del almacenamiento.</param>
+        /// <param name="transaction">Transacción activa del llamador.</param>
+        /// <param name="usuario">Identidad del llamador para la operación de escritura.</param>
+        /// <returns>Identificador positivo de la relación insertada.</returns>
         public async Task<int> InsertAnexoRespuestaAsync(
             long idRespuestaRadicado,
             long idAlmacen,
@@ -184,7 +206,7 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.C
 
             if (result == null || !result.Success)
             {
-                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible insertar ra_anexos_respuesta");
+                throw CrearFalloDePersistencia("InsertAttachment", result?.Cause);
             }
 
             var id = result.Data?.FirstOrDefault() ?? 0;
@@ -196,6 +218,10 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.C
             return id;
         }
 
+        /// <summary>Consulta el esquema de la tabla de anexos para que el servicio valide sus columnas.</summary>
+        /// <param name="connection">Conexión abierta del almacenamiento.</param>
+        /// <param name="transaction">Transacción activa del llamador.</param>
+        /// <returns>Columnas encontradas para la tabla de anexos.</returns>
         public async Task<IReadOnlyList<StorageAnexoRespuestaSchemaColumnRow>> ValidateSourceOfTruthAsync(
             IDbConnection connection,
             IDbTransaction transaction)
@@ -225,10 +251,21 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.C
 
             if (result == null || !result.Success)
             {
-                throw new InvalidOperationException(result?.ErrorMessage ?? "No fue posible validar source-of-truth ra_anexos_respuesta");
+                throw CrearFalloDePersistencia("ReadAttachmentSchema", result?.Cause);
             }
 
             return result.Data?.ToList() ?? [];
+        }
+
+        /// <summary>Conserva la causa de persistencia en el diagnóstico interno del anexo.</summary>
+        /// <param name="operacion">Nombre de la operación de persistencia que falló.</param>
+        /// <param name="causa">Excepción disponible del proveedor. Puede ser null.</param>
+        /// <returns>Excepción diagnóstica con mensaje controlado y causa interna.</returns>
+        private static DatabaseOperationDiagnosticException CrearFalloDePersistencia(string operacion, Exception? causa)
+        {
+            var diagnostico = new DatabaseOperationDiagnostics();
+            diagnostico.Capture(operacion, causa);
+            return new DatabaseOperationDiagnosticException(diagnostico);
         }
 
         private static (List<CampoParameterRegla> Campos, Dictionary<string, object> Reglas) BuildColumns(

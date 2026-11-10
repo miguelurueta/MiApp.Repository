@@ -294,6 +294,15 @@ namespace MiApp.Repository.DataAccess
                 conn?.Dispose();
             }
         }
+        /// <summary>Inserta una fila dentro de la transacción recibida y conserva la causa interna si falla el proveedor.</summary>
+        /// <param name="_Option">Tabla, columnas y valores de la inserción.</param>
+        /// <param name="entity">Entidad de la firma histórica.</param>
+        /// <param name="Usuario">Identidad utilizada en la auditoría habilitada.</param>
+        /// <param name="conn">Conexión abierta.</param>
+        /// <param name="trans">Transacción del llamador.</param>
+        /// <param name="returnKey">Indica si se devuelve una clave generada.</param>
+        /// <param name="keyName">Columna de identidad cuando corresponde.</param>
+        /// <returns>Resultado con la clave generada o el estado de fallo.</returns>
         public async Task<QueryResult<int>> InsertBeginTrandAsync<T>(QueryOptions _Option,
                                                                     T entity,
                                                                     string Usuario,
@@ -374,6 +383,7 @@ namespace MiApp.Repository.DataAccess
                 result.Data = Enumerable.Empty<int>();
                 result.TotalRecords = 0;
                 result.ErrorCode = 500;
+                result.Cause = ex;
                 result.ErrorMessage = $"InsertBeginTrandAsync error (table={_Option.TableName}): {ex.Message}";
                 result.Message = $"InsertBeginTrandAsync error (table={_Option.TableName}): {ex.Message}";
                 result.Success = false;
