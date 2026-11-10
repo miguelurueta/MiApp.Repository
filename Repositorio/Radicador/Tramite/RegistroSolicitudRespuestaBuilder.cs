@@ -8,7 +8,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
         /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
         /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
-        /// <param name="idUsuarioGestion">Actor Gestion autenticado que origina la operacion.</param>
+        /// <param name="idUsuarioGestion">Actor del alta conservado en la firma por compatibilidad; se audita en Q07 y no determina al propietario de respuesta.</param>
         /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
         /// <param name="radicadoTexto">Consecutivo definitivo que vincula la solicitud de respuesta.</param>
         /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
@@ -20,11 +20,11 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             int idRadicadoPlantilla,
             string radicadoTexto);
 
-        /// <summary>Separa remitente externo, responsable interno y actor al construir la solicitud de respuesta.</summary>
+        /// <summary>Construye la solicitud con el destinatario como responsable y propietario de respuesta, separado del actor de auditoría.</summary>
         /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
         /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
         /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
-        /// <param name="idUsuarioGestion">Actor Gestion autenticado que origina la operacion.</param>
+        /// <param name="idUsuarioGestion">Actor del alta conservado en la firma por compatibilidad; se audita en Q07 y no determina al propietario de respuesta.</param>
         /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
         /// <param name="radicadoTexto">Consecutivo definitivo que vincula la solicitud de respuesta.</param>
         /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
@@ -43,7 +43,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
         /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
         /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
-        /// <param name="idUsuarioGestion">Actor Gestion autenticado que origina la operacion.</param>
+        /// <param name="idUsuarioGestion">Actor del alta conservado en la firma por compatibilidad; se audita en Q07 y no determina al propietario de respuesta.</param>
         /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
         /// <param name="radicadoTexto">Consecutivo definitivo que vincula la solicitud de respuesta.</param>
         /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
@@ -56,11 +56,11 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             string radicadoTexto)
             => ConstruirSolicitudRespuesta(request, parametrosBackendResult, idUsuarioRadicador, idUsuarioGestion, idRadicadoPlantilla, radicadoTexto);
 
-        /// <summary>Separa remitente externo, responsable interno y actor al construir la solicitud de respuesta.</summary>
+        /// <summary>Construye la solicitud con el destinatario como responsable y propietario de respuesta, separado del actor de auditoría.</summary>
         /// <param name="request">Solicitud documental canonica cuya informacion se convierte en campos persistidos.</param>
         /// <param name="parametrosBackendResult">Identidades, configuracion del tramite y fecha operativa resueltas en backend.</param>
         /// <param name="idUsuarioRadicador">Identificador radicador relacionado con el actor autenticado.</param>
-        /// <param name="idUsuarioGestion">Actor Gestion autenticado que origina la operacion.</param>
+        /// <param name="idUsuarioGestion">Actor del alta conservado en la firma por compatibilidad; se audita en Q07 y no determina al propietario de respuesta.</param>
         /// <param name="idRadicadoPlantilla">Identificador persistido de la fila documental.</param>
         /// <param name="radicadoTexto">Consecutivo definitivo que vincula la solicitud de respuesta.</param>
         /// <returns>Columnas y valores preparados para el INSERT parametrizado del registro correspondiente.</returns>
@@ -89,7 +89,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
                     new(request.Remitente?.Nombre?.Trim() ?? string.Empty, "DESTINATARIO", "destinatario"),
                     new(parametrosBackendResult.TipoDocEntrante.RequiereRespuesta, "TIPO_RESPUESTA_ELAB_USUARIO"),
                     new(tramiteDocumento, "TRAMITE_DOCUMENTO", "tramite_documento"),
-                    new(idUsuarioGestion, "ID_USER", "id_usuario_gestion_propietario"),
+                    new(remitDestInternoId, "id_usuario_gestion_propietario", "ID_USER"),
                     new(idUsuarioRadicador, "id_usuario_responsable", "id_usuario_radicador", "id_usuario"),
                     new(GetDestinatarioExternoId(request), "codigo_dest_externo"),
                     new(parametrosBackendResult.NombreAreaRemitdest.NombreArea, "AREA_RESPONSABLE", "area_responsable"),
