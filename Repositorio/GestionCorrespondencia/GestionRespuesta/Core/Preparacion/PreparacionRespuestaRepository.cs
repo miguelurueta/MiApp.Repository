@@ -7,6 +7,11 @@ namespace MiApp.Repository.Repositorio.GestionCorrespondencia.GestionRespuesta.C
 
 public interface IPreparacionRespuestaRepository
 {
+    /// <summary>Consulta el contexto operativo proyectando responsable y propietario desde el destinatario vigente.</summary>
+    /// <param name="respuestaId">Identificador de la respuesta cuyo contexto se consulta.</param>
+    /// <param name="alias">Alias Gestión resuelto por el servidor.</param>
+    /// <param name="ct">Cancelación de la lectura sin efectos.</param>
+    /// <returns>Contexto con IdResponsable e IdPropietario derivados de ID_REMIT_DEST_INT, o null si no existe.</returns>
     Task<ContextoPreparacionRow?> Contexto(long respuestaId, string alias, CancellationToken ct);
     Task<IdentidadPreparacionRow?> Identidad(int usuarioId, string alias, CancellationToken ct);
     Task<PoliticaPreparacionRow?> Politica(ContextoPreparacionRow contexto, int empresaId, string alias, CancellationToken ct);
@@ -17,12 +22,17 @@ public interface IPreparacionRespuestaRepository
 
 public sealed class PreparacionRespuestaRepository(IDapperCrudEngine crud) : IPreparacionRespuestaRepository
 {
+    /// <summary>Consulta el contexto operativo proyectando responsable y propietario desde el destinatario vigente.</summary>
+    /// <param name="respuestaId">Identificador de la respuesta cuyo contexto se consulta.</param>
+    /// <param name="alias">Alias Gestión resuelto por el servidor.</param>
+    /// <param name="ct">Cancelación de la lectura sin efectos.</param>
+    /// <returns>Contexto con IdResponsable e IdPropietario derivados de ID_REMIT_DEST_INT, o null si no existe.</returns>
     public async Task<ContextoPreparacionRow?> Contexto(long respuestaId, string alias, CancellationToken ct)
         => (await Read<ContextoPreparacionRow>(new QueryOptions
         {
             TableName = "ra_respuesta_radicado", DefaultAlias = alias,
             Columns = ["ID_RESPUESTA_RADICADO AS IdRespuesta", "ID_TAREA_WF AS IdTarea", "ID_RUTA_WF AS IdRuta",
-                "ID_REMIT_DEST_INT AS IdResponsable", "id_usuario_gestion_propietario AS IdPropietario", "ID_AREA AS IdArea",
+                "ID_REMIT_DEST_INT AS IdResponsable", "ID_REMIT_DEST_INT AS IdPropietario", "ID_AREA AS IdArea",
                 "system_plantilla_radicado_id_plantilla AS IdPlantilla", "codigo_dest_externo AS IdDestinatario",
                 "RADICADO AS Radicado", "DESTINATARIO AS Destinatario", "FECHA_VENCE AS FechaVence",
                 "ID_IMAGEN_RESPUESTA AS IdDocumento", "UPDATED_AT AS Actualizado"],
