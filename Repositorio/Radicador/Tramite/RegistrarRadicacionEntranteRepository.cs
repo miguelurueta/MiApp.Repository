@@ -7,6 +7,7 @@ using MiApp.Models.Models.Radicacion.PlantillaRadicado;
 using MiApp.Models.Models.Radicacion.TipoTramite;
 using MiApp.Repository.Repositorio.DataAccess;
 using System.Data;
+using MiApp.Repository.Repositorio.Radicador.PlantillaRadicado;
 using System.Text.RegularExpressions;
 
 namespace MiApp.Repository.Repositorio.Radicador.Tramite
@@ -68,6 +69,7 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
     public sealed partial class RegistrarRadicacionEntranteRepository : IRegistrarRadicacionEntranteConDiagnostico
     {
         private readonly IDbConnectionFactory _dbConnectionFactory;
+        private readonly ISystemPlantillaRadicadoR _selectorPlantilla;
         private readonly IRegistroPlantillaBuilder _registroPlantillaBuilder;
         private readonly IRegistroGeneralBuilder _registroGeneralBuilder;
         private readonly IRegistroSolicitudRespuestaBuilder _registroSolicitudRespuestaBuilder;
@@ -87,6 +89,14 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
         {
         }
 
+        /// <summary>Conserva la construcción existente y delega al selector compartido para revalidar la plantilla del alta.</summary>
+        /// <param name="dbConnectionFactory">Fábrica existente de conexiones por contexto autenticado.</param>
+        /// <param name="registroPlantillaBuilder">Construcción de campos del documento.</param>
+        /// <param name="registroGeneralBuilder">Construcción del registro general.</param>
+        /// <param name="registroSolicitudRespuestaBuilder">Construcción de la solicitud de respuesta.</param>
+        /// <param name="registroLogRespuestalBuilder">Construcción de la auditoría de respuesta.</param>
+        /// <param name="registroEstadoIniciallBuilder">Construcción del estado inicial.</param>
+        /// <param name="registroRadicacionPolicyService">Política vigente de escrituras aplicables al alta.</param>
         public RegistrarRadicacionEntranteRepository(
             IDbConnectionFactory dbConnectionFactory,
             IRegistroPlantillaBuilder registroPlantillaBuilder,
@@ -95,8 +105,32 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             IRegistroLogRespuestalBuilder registroLogRespuestalBuilder,
             IRegistroEstadoIniciallBuilder registroEstadoIniciallBuilder,
             IRegistroRadicacionPolicyService registroRadicacionPolicyService)
+            : this(dbConnectionFactory, registroPlantillaBuilder, registroGeneralBuilder, registroSolicitudRespuestaBuilder,
+                registroLogRespuestalBuilder, registroEstadoIniciallBuilder, registroRadicacionPolicyService, null)
+        {
+        }
+
+        /// <summary>Compone las escrituras del alta y el selector que revalida su plantilla en la misma transacción.</summary>
+        /// <param name="dbConnectionFactory">Fábrica existente de conexiones por contexto autenticado.</param>
+        /// <param name="registroPlantillaBuilder">Construcción de campos del documento.</param>
+        /// <param name="registroGeneralBuilder">Construcción del registro general.</param>
+        /// <param name="registroSolicitudRespuestaBuilder">Construcción de la solicitud de respuesta.</param>
+        /// <param name="registroLogRespuestalBuilder">Construcción de la auditoría de respuesta.</param>
+        /// <param name="registroEstadoIniciallBuilder">Construcción del estado inicial.</param>
+        /// <param name="registroRadicacionPolicyService">Política vigente de escrituras aplicables al alta.</param>
+        /// <param name="selectorPlantilla">Selector compartido; si falta en una construcción manual, usa el mismo motor/fábrica existentes.</param>
+        public RegistrarRadicacionEntranteRepository(
+            IDbConnectionFactory dbConnectionFactory,
+            IRegistroPlantillaBuilder registroPlantillaBuilder,
+            IRegistroGeneralBuilder registroGeneralBuilder,
+            IRegistroSolicitudRespuestaBuilder registroSolicitudRespuestaBuilder,
+            IRegistroLogRespuestalBuilder registroLogRespuestalBuilder,
+            IRegistroEstadoIniciallBuilder registroEstadoIniciallBuilder,
+            IRegistroRadicacionPolicyService registroRadicacionPolicyService,
+            ISystemPlantillaRadicadoR? selectorPlantilla)
         {
             _dbConnectionFactory = dbConnectionFactory;
+            _selectorPlantilla = selectorPlantilla ?? new SystemPlantillaRadicadoR(new MiApp.Repository.DataAccess.DapperCrudEngine(dbConnectionFactory));
             _registroPlantillaBuilder = registroPlantillaBuilder;
             _registroGeneralBuilder = registroGeneralBuilder;
             _registroSolicitudRespuestaBuilder = registroSolicitudRespuestaBuilder;
@@ -135,7 +169,8 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
             var resultado = await RegistrarRadicacionEntranteConDiagnosticoAsync(request, idUsuarioRadicador,
                 idUsuarioGestion, defaultDbAlias, ipUsuario, tipoModuloRadicacion, moduloRegistro, estructuraPlantilla,
                 camposDinamicosPlantilla, parametrosBackendResult, citaEstructuraTipoDoEntrante, diagnostico);
-            return diagnostico.Failed ? CrearRespuestaFalloPersistencia(diagnostico.Operation) : resultado;
+            return diagnostico.Failed && resultado.meta?.Metadata?.GetValueOrDefault("Operation") as string != "revalidate-da-template"
+                ? CrearRespuestaFalloPersistencia(diagnostico.Operation) : resultado;
         }
 
         /// <summary>Registra el alta conservando la respuesta funcional y la causa interna en un contexto independiente.</summary>
@@ -250,8 +285,40 @@ namespace MiApp.Repository.Repositorio.Radicador.Tramite
 
                 var decision = _registroRadicacionPolicyService.Evaluate(request, citaEstructuraTipoDoEntrante);
                 conn = await _dbConnectionFactory.GetOpenConnectionAsync(defaultDbAlias);
-                trans = conn.BeginTransaction();
+                trans = conn.BeginTransaction(IsolationLevel.RepeatableRead);
                 var secuencia = await ExecuteQWithResultAsync("Q01", () => ExecuteQ01LockConsecutivoAsync(conn, trans, request.IdPlantilla));
+                qEnEjecucion = "revalidate-da-template";
+                var seleccionVigente = await _selectorPlantilla.RevalidarPlantillaPredeterminadaPorDireccionAsync(
+                    defaultDbAlias, DireccionPlantillaRadicacion.Entrante, request.IdPlantilla, conn, trans, diagnosticoPersistencia);
+                if (!seleccionVigente.success || seleccionVigente.data is null)
+                {
+                    diagnosticoPersistencia.Capture("revalidate-da-template", null);
+                    try { trans.Rollback(); }
+                    catch (Exception secundaria) { diagnosticoPersistencia.CaptureSecondary("rollback-radicacion", secundaria); }
+                    return new AppResponses<RegistrarRadicacionEntranteResponseDto>
+                    {
+                        success = false, message = seleccionVigente.message,
+                        data = null!, errors = seleccionVigente.errors, meta = seleccionVigente.meta
+                    };
+                }
+                if (!string.Equals(seleccionVigente.data.Nombre_Plantilla_Radicado, estructuraPlantilla.Nombre_Plantilla_Radicado, StringComparison.Ordinal))
+                {
+                    diagnosticoPersistencia.Capture("revalidate-da-template", null);
+                    try { trans.Rollback(); }
+                    catch (Exception secundaria) { diagnosticoPersistencia.CaptureSecondary("rollback-radicacion", secundaria); }
+                    const string mensaje = "La configuración de la plantilla cambió desde la prevalidación.";
+                    return new AppResponses<RegistrarRadicacionEntranteResponseDto>
+                    {
+                        success = false, message = mensaje, data = null!,
+                        errors = [new AppError { Code = "PLANTILLA_RADICACION_DEFAULT_NOT_FOUND", UserMessage = mensaje, Message = mensaje, Type = "Validation" }],
+                        meta = new AppMeta { Status = "ERROR", Metadata = new Dictionary<string, object?>
+                        {
+                            ["Stage"] = "validation", ["Operation"] = "revalidate-da-template",
+                            ["TechnicalCode"] = "PLANTILLA_METADATA_CAMBIO", ["TechnicalDetail"] = mensaje
+                        }}
+                    };
+                }
+                estructuraPlantilla = seleccionVigente.data;
                 qEnEjecucion = "ACTIVO";
                 if (decision.EjecutaQ08 && await ExclusionActivoRadicacion.BloquearPlantillaYConsultarActivoAsync(
                     conn, trans, request.IdPlantilla, idUsuarioRadicador))
