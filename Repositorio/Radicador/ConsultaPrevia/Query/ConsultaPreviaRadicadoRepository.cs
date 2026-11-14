@@ -321,6 +321,20 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
                     continue;
                 }
 
+                if (filtro.ValoresEquivalentes.Count > 0)
+                {
+                    if (filtro.Operador != "equals") throw new InvalidOperationException("El plan de selección no admite otro operador.");
+                    var nombres = new List<string>();
+                    for (var opcion = 0; opcion < filtro.ValoresEquivalentes.Count; opcion++)
+                    {
+                        var nombre = $"{baseName}Seleccion{opcion}";
+                        nombres.Add("@" + nombre);
+                        parameters[nombre] = filtro.ValoresEquivalentes[opcion];
+                    }
+                    conditions.Add($"LTRIM(RTRIM(CAST({filtro.Columna} AS CHAR))) IN ({string.Join(", ", nombres)})");
+                    continue;
+                }
+
                 if (filtro.Operador == "equals")
                 {
                     conditions.Add($"{filtro.Columna} = @{baseName}");
