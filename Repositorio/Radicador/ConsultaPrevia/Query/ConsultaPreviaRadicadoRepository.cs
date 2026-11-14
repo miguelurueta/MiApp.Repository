@@ -1,3 +1,6 @@
+using System.Text.RegularExpressions;
+using MiApp.Repository.Repositorio.DataAccess;
+using MiApp.Repository.Repositorio.Radicador.ResolucionDocumental;
 using MiApp.Models.Models.Radicacion.ConsultaPrevia;
 using MiApp.Repository.DataAccess;
 
@@ -5,12 +8,24 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
 {
     public interface IConsultaPreviaRadicadoRepository
     {
+        /// <summary>Consulta resultados y total con una única fuente documental y predicados equivalentes.</summary>
+        /// <param name="query">Plan interno normalizado con la plantilla o identidad resuelta y campos permitidos.</param>
+        /// <param name="defaultDbAlias">Alias obtenido del contexto autenticado, nunca del request documental.</param>
+        /// <param name="requestId">Correlación del caso de uso; no se usa para construir SQL.</param>
+        /// <param name="cancellationToken">Cancelación antes, después y entre las lecturas; el motor legado no interrumpe SQL ya enviado.</param>
+        /// <returns>Filas normalizadas y total del mismo alcance acreditado; cancelación y fallos de diagnóstico se propagan.</returns>
         Task<ConsultaPreviaRadicadoQueryResult> QueryRadicadosAsync(
             ConsultaPreviaRadicadoQuery query,
             string defaultDbAlias,
             string requestId,
             CancellationToken cancellationToken);
 
+        /// <summary>Proyecta el detalle desde la identidad persistida acreditada sin requerir un listado previo.</summary>
+        /// <param name="query">Plan interno normalizado con la plantilla o identidad resuelta y campos permitidos.</param>
+        /// <param name="defaultDbAlias">Alias obtenido del contexto autenticado, nunca del request documental.</param>
+        /// <param name="requestId">Correlación del caso de uso; no se usa para construir SQL.</param>
+        /// <param name="cancellationToken">Cancelación antes, después y entre las lecturas; el motor legado no interrumpe SQL ya enviado.</param>
+        /// <returns>Detalle acreditado o ausencia explícita, sin seleccionar arbitrariamente identidades ambiguas.</returns>
         Task<ConsultaPreviaRadicadoDetalleResult> GetDetalleRadicadoAsync(
             ConsultaPreviaRadicadoDetalleQuery query,
             string defaultDbAlias,
@@ -20,14 +35,29 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
 
     public sealed class ConsultaPreviaRadicadoRepository : IConsultaPreviaRadicadoRepository
     {
-        private const string TableName = "rad_gestion AS r";
         private readonly IDapperCrudEngine _dapperCrudEngine;
+        private readonly IFuenteDocumentalConsultaPreviaRepository? _fuente;
 
-        public ConsultaPreviaRadicadoRepository(IDapperCrudEngine dapperCrudEngine)
+        /// <summary>Compone lectura normalizada y acreditación de fuente, conservando las llamadas existentes sin alterar el contrato HTTP.</summary>
+        /// <param name="dapperCrudEngine">Motor existente para consultas parametrizadas.</param>
+        /// <param name="fuente">Validador de fuente y columnas; se construye con las dependencias ya registradas durante la transición si no está registrado.</param>
+        /// <param name="fabrica">Fábrica autenticada ya existente en la composición previa.</param>
+        /// <param name="resolucion">Capacidad documental de SCRUM-491 que acredita tabla e identidad.</param>
+        public ConsultaPreviaRadicadoRepository(IDapperCrudEngine dapperCrudEngine,
+            IFuenteDocumentalConsultaPreviaRepository? fuente = null, IDbConnectionFactory? fabrica = null,
+            IResolucionDocumentoRadicacionRepository? resolucion = null)
         {
             _dapperCrudEngine = dapperCrudEngine;
+            _fuente = fuente ?? (fabrica is not null && resolucion is not null
+                ? new FuenteDocumentalConsultaPreviaRepository(fabrica, resolucion) : null);
         }
 
+        /// <summary>Consulta resultados y total con una única fuente documental y predicados equivalentes.</summary>
+        /// <param name="query">Plan interno normalizado con la plantilla o identidad resuelta y campos permitidos.</param>
+        /// <param name="defaultDbAlias">Alias obtenido del contexto autenticado, nunca del request documental.</param>
+        /// <param name="requestId">Correlación del caso de uso; no se usa para construir SQL.</param>
+        /// <param name="cancellationToken">Cancelación antes, después y entre las lecturas; el motor legado no interrumpe SQL ya enviado.</param>
+        /// <returns>Filas normalizadas y total del mismo alcance acreditado; cancelación y fallos de diagnóstico se propagan.</returns>
         public async Task<ConsultaPreviaRadicadoQueryResult> QueryRadicadosAsync(
             ConsultaPreviaRadicadoQuery query,
             string defaultDbAlias,
@@ -36,55 +66,87 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
         {
             ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
-
-            var where = BuildWhere(query, out var parameters);
-            var options = new QueryOptions
+            var diagnostico = new DatabaseOperationDiagnostics();
+            try
             {
-                TableName = TableName,
-                RawSelect = BuildProjection(query.CamposPermitidos),
-                SubQuery = where,
-                RawParameters = parameters,
-                OrderByFields =
-                [
-                    new OrderByField
+                var fuente = ObtenerFuenteConsultaPrevia(diagnostico);
+                var plantilla = await fuente.AcreditarPlantillaConsultaPreviaAsync(query.IdPlantilla, query.Tipo,
+                    defaultDbAlias, query.PlantillaResuelta, query.AliasResuelto, diagnostico, cancellationToken);
+                var columnas = query.CamposPermitidos.Where(c => c.Visible && c.Consultable && c.NombreCanonico != "acciones").Select(c => c.Columna)
+                    .Concat(query.SearchFields.Select(c => c.Columna)).Concat(query.Filtros.Select(c => c.Columna))
+                    .Concat(new[] { query.Sort.Columna, "r.id_Radicado", "r.Consecutivo_Rad", "r.System_Plantilla_Radicado_id_Plantilla",
+                        "r.Consecutivo_CodBarra", "r.Estado_Radicado", "r.id_Expediente" });
+                await fuente.ValidarColumnasConsultaPreviaAsync(plantilla.Tabla, columnas, defaultDbAlias, diagnostico, cancellationToken);
+
+
+                var where = ConstruirCondicionesConsultaPrevia(query, out var parameters);
+                    var options = new QueryOptions
                     {
-                        Column = query.Sort.Columna,
-                        Direction = query.Sort.Direction
+                        TableName = plantilla.Tabla + " AS r",
+                        RawSelect = ConstruirProyeccionConsultaPrevia(query.CamposPermitidos),
+                        SubQuery = where,
+                        RawParameters = parameters,
+                        OrderByFields =
+                        [
+                            new OrderByField
+                            {
+                                Column = query.Sort.Columna,
+                                Direction = query.Sort.Direction
+                            }
+                        ],
+                        Limit = query.PageSize,
+                        Offset = (query.Page - 1) * query.PageSize,
+                        EnableAudit = false,
+                        DefaultAlias = defaultDbAlias
+                    };
+
+                    var result = await _dapperCrudEngine.GetAllAsync<object>(options);
+                    if (result == null || !result.Success)
+                    {
+                        diagnostico.Capture("read-consulta-previa-query", result?.Cause);
+                        throw new DatabaseOperationDiagnosticException(diagnostico);
                     }
-                ],
-                Limit = query.PageSize,
-                Offset = (query.Page - 1) * query.PageSize,
-                DefaultAlias = defaultDbAlias
-            };
 
-            var result = await _dapperCrudEngine.GetAllAsync<object>(options);
-            if (result == null || !result.Success)
-            {
-                throw new InvalidOperationException(result?.ErrorMessage ?? result?.Message ?? "No fue posible consultar radicados.");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var countOptions = new QueryOptions
+                    {
+                        TableName = plantilla.Tabla + " AS r",
+                        RawSelect = "COUNT(1) AS Total",
+                        SubQuery = where,
+                        RawParameters = new Dictionary<string, object>(parameters),
+                        EnableAudit = false,
+                        DefaultAlias = defaultDbAlias
+                    };
+
+                    var countResult = await _dapperCrudEngine.GetAllAsync<ConsultaPreviaRadicadoCountRow>(countOptions);
+                    if (countResult == null || !countResult.Success)
+                    {
+                        diagnostico.Capture("read-consulta-previa-count", countResult?.Cause);
+                        throw new DatabaseOperationDiagnosticException(diagnostico);
+                    }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return new ConsultaPreviaRadicadoQueryResult
+                    {
+                        Rows = NormalizeRows(result.Data, query.IdPlantilla, query.Tipo),
+                        Total = countResult.Data?.FirstOrDefault()?.Total ?? 0
+                    };
             }
-
-            var countOptions = new QueryOptions
+            catch (OperationCanceledException) { throw; }
+            catch (DatabaseOperationDiagnosticException) { throw; }
+            catch (Exception causa)
             {
-                TableName = TableName,
-                RawSelect = "COUNT(1) AS Total",
-                SubQuery = where,
-                RawParameters = new Dictionary<string, object>(parameters),
-                DefaultAlias = defaultDbAlias
-            };
-
-            var countResult = await _dapperCrudEngine.GetAllAsync<ConsultaPreviaRadicadoCountRow>(countOptions);
-            if (countResult == null || !countResult.Success)
-            {
-                throw new InvalidOperationException(countResult?.ErrorMessage ?? countResult?.Message ?? "No fue posible consultar el total de radicados.");
+                diagnostico.Capture("read-consulta-previa-query", causa);
+                throw new DatabaseOperationDiagnosticException(diagnostico);
             }
-
-            return new ConsultaPreviaRadicadoQueryResult
-            {
-                Rows = NormalizeRows(result.Data, query.IdPlantilla, query.Tipo),
-                Total = countResult.Data?.FirstOrDefault()?.Total ?? 0
-            };
         }
 
+        /// <summary>Proyecta el detalle desde la identidad persistida acreditada sin requerir un listado previo.</summary>
+        /// <param name="query">Plan interno normalizado con la plantilla o identidad resuelta y campos permitidos.</param>
+        /// <param name="defaultDbAlias">Alias obtenido del contexto autenticado, nunca del request documental.</param>
+        /// <param name="requestId">Correlación del caso de uso; no se usa para construir SQL.</param>
+        /// <param name="cancellationToken">Cancelación antes, después y entre las lecturas; el motor legado no interrumpe SQL ya enviado.</param>
+        /// <returns>Detalle acreditado o ausencia explícita, sin seleccionar arbitrariamente identidades ambiguas.</returns>
         public async Task<ConsultaPreviaRadicadoDetalleResult> GetDetalleRadicadoAsync(
             ConsultaPreviaRadicadoDetalleQuery query,
             string defaultDbAlias,
@@ -93,29 +155,49 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
         {
             ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
+            var diagnostico = new DatabaseOperationDiagnostics();
+            try
+            {
+                var fuente = ObtenerFuenteConsultaPrevia(diagnostico);
+                var identidad = await fuente.AcreditarIdentidadConsultaPreviaAsync(query, defaultDbAlias, diagnostico, cancellationToken);
+                await fuente.ValidarColumnasConsultaPreviaAsync(identidad.Tabla,
+                    query.CamposPermitidos.Where(c => c.Visible && c.Consultable).Select(c => c.Columna)
+                        .Concat(new[] { "r.id_Radicado", "r.Consecutivo_Rad", "r.System_Plantilla_Radicado_id_Plantilla",
+                            "r.Consecutivo_CodBarra", "r.Estado_Radicado", "r.id_Expediente" }),
+                    defaultDbAlias, diagnostico, cancellationToken);
+
 
             var options = new QueryOptions
             {
-                TableName = TableName,
-                RawSelect = BuildDetalleProjection(query.CamposPermitidos),
-                SubQuery = "WHERE r.System_Plantilla_Radicado_id_Plantilla = @idPlantilla AND r.Tipo_radicado_plantilla = @tipoCodigo AND r.Consecutivo_Rad = @radicado",
+                TableName = identidad.Tabla + " AS r",
+                RawSelect = ConstruirProyeccionDetalleConsultaPrevia(query.CamposPermitidos),
+                SubQuery = "WHERE r.System_Plantilla_Radicado_id_Plantilla = @idPlantilla AND r.id_Radicado = @idDocumento AND r.Consecutivo_Rad = @radicado",
                 RawParameters = new Dictionary<string, object>
                 {
                     ["idPlantilla"] = query.IdPlantilla,
-                    ["tipoCodigo"] = query.Tipo.Equals("saliente", StringComparison.OrdinalIgnoreCase) ? 2 : 1,
+                    ["idDocumento"] = identidad.IdDocumento,
                     ["radicado"] = query.Radicado
                 },
-                Limit = 1,
+                Limit = 2,
+                EnableAudit = false,
                 DefaultAlias = defaultDbAlias
             };
 
             var result = await _dapperCrudEngine.GetAllAsync<object>(options);
             if (result == null || !result.Success)
             {
-                throw new InvalidOperationException(result?.ErrorMessage ?? result?.Message ?? "No fue posible consultar el detalle del radicado.");
+                diagnostico.Capture("read-consulta-previa-detail", result?.Cause);
+                throw new DatabaseOperationDiagnosticException(diagnostico);
             }
 
-            var row = NormalizeDictionary(result.Data?.FirstOrDefault());
+            cancellationToken.ThrowIfCancellationRequested();
+            var encontrados = result.Data?.Take(2).ToArray() ?? [];
+            if (encontrados.Length > 1)
+            {
+                diagnostico.Capture("consulta-previa-documental-ReferenciaAmbigua", null);
+                throw new DatabaseOperationDiagnosticException(diagnostico);
+            }
+            var row = NormalizeDictionary(encontrados.FirstOrDefault());
             if (row.Count == 0)
             {
                 return new ConsultaPreviaRadicadoDetalleResult
@@ -129,16 +211,26 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
             }
 
             return BuildDetalleResult(query, row);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (DatabaseOperationDiagnosticException) { throw; }
+            catch (Exception causa)
+            {
+                diagnostico.Capture("read-consulta-previa-detail", causa);
+                throw new DatabaseOperationDiagnosticException(diagnostico);
+            }
         }
 
-        private static string BuildProjection(IReadOnlyList<ConsultaPreviaRadicadoCampoPermitido> campos)
+        /// <summary>Construye las columnas de salida visibles y consultables conservando sus alias canónicos.</summary>
+        /// <param name="campos">Whitelist del servidor aplicable a la tabla resuelta.</param>
+        /// <returns>Proyección SQL con expresiones y alias controlados.</returns>
+        private static string ConstruirProyeccionConsultaPrevia(IReadOnlyList<ConsultaPreviaRadicadoCampoPermitido> campos)
         {
             var selects = new List<string>
             {
                 "r.id_Radicado AS idRadicado",
                 "r.Consecutivo_Rad AS radicado",
                 "r.System_Plantilla_Radicado_id_Plantilla AS idPlantilla",
-                "r.TipoRadicado AS tipo",
                 "r.Consecutivo_CodBarra AS codigoBarras",
                 "r.Estado_Radicado AS idEstadoRadicado",
                 "r.id_Expediente AS idExpedienteActual"
@@ -157,20 +249,23 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
                     continue;
                 }
 
+                ValidarAliasProyeccionConsultaPrevia(campo.NombreCanonico);
                 selects.Add($"{expression} AS {campo.NombreCanonico}");
             }
 
             return string.Join(", ", selects.Distinct(StringComparer.OrdinalIgnoreCase));
         }
 
-        private static string BuildDetalleProjection(IReadOnlyList<ConsultaPreviaRadicadoCampoPermitido> campos)
+        /// <summary>Construye la proyección vertical de campos visibles desde la tabla documental acreditada.</summary>
+        /// <param name="campos">Campos permitidos de estructura sin columnas ocultas.</param>
+        /// <returns>Proyección física/canónica segura del detalle.</returns>
+        private static string ConstruirProyeccionDetalleConsultaPrevia(IReadOnlyList<ConsultaPreviaRadicadoCampoPermitido> campos)
         {
             var selects = new List<string>
             {
                 "r.id_Radicado AS idRadicado",
                 "r.Consecutivo_Rad AS radicado",
                 "r.System_Plantilla_Radicado_id_Plantilla AS idPlantilla",
-                "r.TipoRadicado AS tipo",
                 "r.Consecutivo_CodBarra AS codigoBarras",
                 "r.Estado_Radicado AS idEstadoRadicado",
                 "r.id_Expediente AS idExpedienteActual"
@@ -183,26 +278,29 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
                     continue;
                 }
 
+                ValidarAliasProyeccionConsultaPrevia(campo.NombreCanonico);
                 selects.Add($"{campo.Columna} AS {campo.NombreCanonico}");
             }
 
             return string.Join(", ", selects.Distinct(StringComparer.OrdinalIgnoreCase));
         }
 
-        private static string BuildWhere(
+        /// <summary>Compone el predicado común de resultados y COUNT sin interpretar modalidad como dirección.</summary>
+        /// <param name="query">Filtros y búsqueda normalizados por la política de campos.</param>
+        /// <param name="parameters">Parámetros de valores reutilizados en ambas lecturas.</param>
+        /// <returns>Cláusula WHERE de plantilla, búsqueda y filtros autorizados.</returns>
+        private static string ConstruirCondicionesConsultaPrevia(
             ConsultaPreviaRadicadoQuery query,
             out Dictionary<string, object> parameters)
         {
             parameters = new Dictionary<string, object>
             {
-                ["idPlantilla"] = query.IdPlantilla,
-                ["tipoCodigo"] = query.Tipo.Equals("saliente", StringComparison.OrdinalIgnoreCase) ? 2 : 1
+                ["idPlantilla"] = query.IdPlantilla
             };
 
             var conditions = new List<string>
             {
-                "r.System_Plantilla_Radicado_id_Plantilla = @idPlantilla",
-                "r.Tipo_radicado_plantilla = @tipoCodigo"
+                "r.System_Plantilla_Radicado_id_Plantilla = @idPlantilla"
             };
 
             if (!string.IsNullOrWhiteSpace(query.Search) && query.SearchFields.Count > 0)
@@ -334,6 +432,25 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Query
         {
             var value = GetValue(row, key);
             return long.TryParse(Convert.ToString(value), out var parsed) ? parsed : null;
+        }
+
+
+        /// <summary>Obtiene la capacidad requerida y rechaza una composición incompleta sin tabla fija de respaldo.</summary>
+        /// <param name="diagnostico">Captura de rechazo de contexto para el llamador.</param>
+        /// <returns>Capacidad de acreditación disponible o fallo interno controlado.</returns>
+        private IFuenteDocumentalConsultaPreviaRepository ObtenerFuenteConsultaPrevia(DatabaseOperationDiagnostics diagnostico)
+        {
+            if (_fuente is not null) return _fuente;
+            diagnostico.Capture("consulta-previa-documental-ContextoInvalido", null);
+            throw new DatabaseOperationDiagnosticException(diagnostico);
+        }
+
+        /// <summary>Impide que un alias de salida incorpore expresiones o instrucciones SQL.</summary>
+        /// <param name="nombreCanonico">Identificador canónico generado por la política de campos del servidor.</param>
+        private static void ValidarAliasProyeccionConsultaPrevia(string nombreCanonico)
+        {
+            if (!Regex.IsMatch(nombreCanonico ?? string.Empty, "^[A-Za-z_][A-Za-z0-9_]{0,99}$", RegexOptions.CultureInvariant))
+                throw new ArgumentException("El alias de proyección no es un identificador permitido.", nameof(nombreCanonico));
         }
 
         private sealed class ConsultaPreviaRadicadoCountRow
