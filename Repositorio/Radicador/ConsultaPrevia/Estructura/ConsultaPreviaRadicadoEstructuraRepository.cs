@@ -1,3 +1,4 @@
+using MiApp.Repository.Repositorio.DataAccess;
 using MiApp.Models.Models.Radicacion.ConsultaPrevia;
 using MiApp.Repository.DataAccess;
 
@@ -5,6 +6,12 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Estructura
 {
     public interface IConsultaPreviaRadicadoEstructuraRepository
     {
+        /// <summary>Consulta configuración de campos de la plantilla sin perder causa de fallo del proveedor.</summary>
+        /// <param name="query">Plan interno normalizado con la plantilla o identidad resuelta y campos permitidos.</param>
+        /// <param name="defaultDbAlias">Alias obtenido del contexto autenticado, nunca del request documental.</param>
+        /// <param name="requestId">Correlación del caso de uso; no se usa para construir SQL.</param>
+        /// <param name="cancellationToken">Cancelación antes, después y entre las lecturas; el motor legado no interrumpe SQL ya enviado.</param>
+        /// <returns>Metadata ordenada de la plantilla o diagnóstico interno preservado ante fallo.</returns>
         Task<IReadOnlyList<ConsultaPreviaRadicadoCampoMetadata>> GetCamposEstructuraAsync(
             ConsultaPreviaRadicadoEstructuraQuery query,
             string defaultDbAlias,
@@ -21,6 +28,12 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Estructura
             _dapperCrudEngine = dapperCrudEngine;
         }
 
+        /// <summary>Consulta configuración de campos de la plantilla sin perder causa de fallo del proveedor.</summary>
+        /// <param name="query">Plan interno normalizado con la plantilla o identidad resuelta y campos permitidos.</param>
+        /// <param name="defaultDbAlias">Alias obtenido del contexto autenticado, nunca del request documental.</param>
+        /// <param name="requestId">Correlación del caso de uso; no se usa para construir SQL.</param>
+        /// <param name="cancellationToken">Cancelación antes, después y entre las lecturas; el motor legado no interrumpe SQL ya enviado.</param>
+        /// <returns>Metadata ordenada de la plantilla o diagnóstico interno preservado ante fallo.</returns>
         public async Task<IReadOnlyList<ConsultaPreviaRadicadoCampoMetadata>> GetCamposEstructuraAsync(
             ConsultaPreviaRadicadoEstructuraQuery query,
             string defaultDbAlias,
@@ -49,15 +62,19 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Estructura
                     new OrderByField { Column = "id_detalle_plantilla_radicado", Direction = "ASC" }
                 ],
                 Limit = 100,
+                EnableAudit = false,
                 DefaultAlias = defaultDbAlias
             };
 
             var result = await _dapperCrudEngine.GetAllAsync<ConsultaPreviaRadicadoCampoMetadata>(options);
             if (result == null || !result.Success)
             {
-                throw new InvalidOperationException(result?.Message ?? "No fue posible consultar la estructura de consulta previa.");
+                var diagnostico = new DatabaseOperationDiagnostics();
+                diagnostico.Capture("read-consulta-previa-structure", result?.Cause);
+                throw new DatabaseOperationDiagnosticException(diagnostico);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             return result.Data?.ToArray() ?? [];
         }
     }
