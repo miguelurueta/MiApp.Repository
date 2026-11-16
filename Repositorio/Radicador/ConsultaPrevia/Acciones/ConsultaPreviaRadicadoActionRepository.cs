@@ -1,4 +1,5 @@
 using Dapper;
+using MiApp.Repository.Repositorio.Radicador.ResolucionDocumental;
 using MiApp.Models.Models.Radicacion.ConsultaPrevia;
 using MiApp.Repository.DataAccess;
 using MiApp.Repository.Repositorio.DataAccess;
@@ -46,57 +47,38 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Acciones
             CancellationToken cancellationToken);
     }
 
-    public sealed class ConsultaPreviaRadicadoActionRepository : IConsultaPreviaRadicadoActionRepository
+    public sealed partial class ConsultaPreviaRadicadoActionRepository : IConsultaPreviaRadicadoActionRepository
     {
         private readonly IDapperCrudEngine _dapperCrudEngine;
         private readonly IDbConnectionFactory _dbConnectionFactory;
+        private readonly IResolucionDocumentoRadicacionRepository? _resolvedorDocumental;
 
+        /// <summary>Compone acciones y resolución documental sin alterar las dependencias de copiar datos.</summary>
+        /// <param name="dapperCrudEngine">Motor existente de lecturas parametrizadas.</param>
+        /// <param name="dbConnectionFactory">Fábrica de la conexión propietaria para escrituras.</param>
+        /// <param name="resolvedorDocumental">Resolvedor compartido del contexto; obligatorio al ejecutar acciones documentales.</param>
         public ConsultaPreviaRadicadoActionRepository(
             IDapperCrudEngine dapperCrudEngine,
-            IDbConnectionFactory dbConnectionFactory)
+            IDbConnectionFactory dbConnectionFactory,
+            IResolucionDocumentoRadicacionRepository? resolvedorDocumental = null)
         {
             _dapperCrudEngine = dapperCrudEngine;
             _dbConnectionFactory = dbConnectionFactory;
+            _resolvedorDocumental = resolvedorDocumental;
         }
 
-        public async Task<ConsultaPreviaRadicadoRelacionRadicadoModel?> GetRadicadoAsync(
+        /// <summary>Consulta una identidad completa y su expediente en la tabla configurada, sin elegir referencias ambiguas.</summary>
+        /// <param name="radicado">Consecutivo completo que debe coincidir con el índice general.</param>
+        /// <param name="defaultDbAlias">Alias del contexto autenticado.</param>
+        /// <param name="requestId">Correlación del recorrido; no forma parte del filtro SQL.</param>
+        /// <param name="cancellationToken">Cancelación entre resolución y proyección.</param>
+        /// <returns>Documento acreditado o nulo por referencia ausente; los fallos conservan diagnóstico interno.</returns>
+        public Task<ConsultaPreviaRadicadoRelacionRadicadoModel?> GetRadicadoAsync(
             string radicado,
             string defaultDbAlias,
             string requestId,
             CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var result = await _dapperCrudEngine.GetAllAsync<ConsultaPreviaRadicadoRelacionRadicadoModel>(
-                new QueryOptions
-                {
-                    TableName = "rad_gestion AS r",
-                    RawSelect = string.Join(", ", new[]
-                    {
-                        "1 AS Found",
-                        "r.id_Radicado AS IdRadicado",
-                        "r.System_Plantilla_Radicado_id_Plantilla AS IdPlantilla",
-                        "r.Consecutivo_Rad AS Radicado",
-                        "NULLIF(r.id_Expediente, 0) AS IdExpediente",
-                        "COALESCE(NULLIF(r.Expediente, ''), CAST(NULLIF(r.id_Expediente, 0) AS CHAR)) AS CodigoExpediente",
-                        "r.Tipo_radicado_plantilla AS TipoRadicadoPlantilla"
-                    }),
-                    SubQuery = "WHERE r.Consecutivo_Rad = @radicado",
-                    RawParameters = new Dictionary<string, object>
-                    {
-                        ["radicado"] = radicado
-                    },
-                    Limit = 1,
-                    DefaultAlias = defaultDbAlias
-                });
-
-            if (result == null || !result.Success)
-            {
-                throw new InvalidOperationException(result?.ErrorMessage ?? result?.Message ?? "No fue posible consultar el radicado.");
-            }
-
-            return result.Data?.FirstOrDefault();
-        }
+            => ConsultarRadicadoAccionAsync(radicado, defaultDbAlias, cancellationToken);
 
         public async Task<bool> RadicadoExistsAsync(
             string radicado,
