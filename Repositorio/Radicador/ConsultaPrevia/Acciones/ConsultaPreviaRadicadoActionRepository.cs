@@ -20,6 +20,14 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Acciones
             string requestId,
             CancellationToken cancellationToken);
 
+        /// <summary>Consulta referencias desde la fila acreditada y el mapeo semántico del escritor; conserva el nombre por compatibilidad del contrato interno.</summary>
+        /// <param name="radicado">Consecutivo completo del origen.</param>
+        /// <param name="idPlantilla">Plantilla que debe coincidir con la identidad resuelta.</param>
+        /// <param name="tipo">Dirección compatible de origen y destino.</param>
+        /// <param name="defaultDbAlias">Alias del contexto autenticado.</param>
+        /// <param name="requestId">Correlación del recorrido; no participa en el SQL.</param>
+        /// <param name="cancellationToken">Cancelación entre lecturas del motor existente.</param>
+        /// <returns>Contexto interno acreditado o nulo por ausencia en el índice; fallos con causa preservada.</returns>
         Task<ConsultaPreviaRadicadoReferenciasEspecialesOrigenModel?> GetReferenciasEspecialesOrigenAsync(
             string radicado,
             long idPlantilla,
@@ -28,6 +36,12 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Acciones
             string requestId,
             CancellationToken cancellationToken);
 
+        /// <summary>Valida existencia externa en su propio catálogo, conservando el nombre por compatibilidad del contrato interno.</summary>
+        /// <param name="idTerceroExterno">ID atribuido al rol externo por el documento.</param>
+        /// <param name="defaultDbAlias">Alias autenticado del catálogo.</param>
+        /// <param name="requestId">Correlación interna, sin valor en los filtros.</param>
+        /// <param name="cancellationToken">Cancelación antes y después del motor sin token.</param>
+        /// <returns>Existencia por éxito de consulta; un fallo técnico no se transforma en ausencia.</returns>
         Task<bool> TerceroExternoExistsAsync(
             long idTerceroExterno,
             string defaultDbAlias,
@@ -89,76 +103,27 @@ namespace MiApp.Repository.Repositorio.Radicador.ConsultaPrevia.Acciones
             return await GetRadicadoAsync(radicado, defaultDbAlias, requestId, cancellationToken) != null;
         }
 
-        public async Task<ConsultaPreviaRadicadoReferenciasEspecialesOrigenModel?> GetReferenciasEspecialesOrigenAsync(
-            string radicado,
-            long idPlantilla,
-            string tipo,
-            string defaultDbAlias,
-            string requestId,
-            CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
+        /// <summary>Consulta referencias desde la fila acreditada y el mapeo semántico del escritor; conserva el nombre por compatibilidad del contrato interno.</summary>
+        /// <param name="radicado">Consecutivo completo del origen.</param>
+        /// <param name="idPlantilla">Plantilla que debe coincidir con la identidad resuelta.</param>
+        /// <param name="tipo">Dirección compatible de origen y destino.</param>
+        /// <param name="defaultDbAlias">Alias del contexto autenticado.</param>
+        /// <param name="requestId">Correlación del recorrido; no participa en el SQL.</param>
+        /// <param name="cancellationToken">Cancelación entre lecturas del motor existente.</param>
+        /// <returns>Contexto interno acreditado o nulo por ausencia en el índice; fallos con causa preservada.</returns>
+        public Task<ConsultaPreviaRadicadoReferenciasEspecialesOrigenModel?> GetReferenciasEspecialesOrigenAsync(
+            string radicado, long idPlantilla, string tipo, string defaultDbAlias, string requestId, CancellationToken cancellationToken)
+            => ConsultarReferenciasCopiaAsync(radicado, idPlantilla, tipo, defaultDbAlias, cancellationToken);
 
-            var result = await _dapperCrudEngine.GetAllAsync<ConsultaPreviaRadicadoReferenciasEspecialesOrigenModel>(
-                new QueryOptions
-                {
-                    TableName = "rad_gestion AS r",
-                    RawSelect = string.Join(", ", new[]
-                    {
-                        "NULLIF(r.Destinatario_Externo_id_Dest_Ext, 0) AS IdTerceroExterno",
-                        "NULLIF(r.Remit_Dest_Interno_id_Remit_Dest_Int, 0) AS IdRemitenteInterno"
-                    }),
-                    SubQuery = "WHERE r.System_Plantilla_Radicado_id_Plantilla = @idPlantilla AND r.Tipo_radicado_plantilla = @tipoCodigo AND r.Consecutivo_Rad = @radicado",
-                    RawParameters = new Dictionary<string, object>
-                    {
-                        ["idPlantilla"] = idPlantilla,
-                        ["tipoCodigo"] = tipo.Equals("saliente", StringComparison.OrdinalIgnoreCase) ? 2 : 1,
-                        ["radicado"] = radicado
-                    },
-                    Limit = 1,
-                    DefaultAlias = defaultDbAlias
-                });
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (result == null || !result.Success)
-            {
-                throw new InvalidOperationException(result?.ErrorMessage ?? result?.Message ?? "No fue posible consultar las referencias especiales del radicado.");
-            }
-
-            return result.Data?.FirstOrDefault();
-        }
-
-        public async Task<bool> TerceroExternoExistsAsync(
-            long idTerceroExterno,
-            string defaultDbAlias,
-            string requestId,
-            CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var result = await _dapperCrudEngine.GetAllAsync<ConsultaPreviaRadicadoReferenciaExisteRow>(
-                new QueryOptions
-                {
-                    TableName = "destinatario_externo",
-                    RawSelect = "1 AS Existe",
-                    Filters = new Dictionary<string, object>
-                    {
-                        ["id_Dest_Ext"] = idTerceroExterno
-                    },
-                    Limit = 1,
-                    DefaultAlias = defaultDbAlias
-                });
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (result == null || !result.Success)
-            {
-                throw new InvalidOperationException(result?.ErrorMessage ?? result?.Message ?? "No fue posible validar el tercero externo.");
-            }
-
-            return result.Data?.Any() == true;
-        }
+        /// <summary>Valida existencia externa en su propio catálogo, conservando el nombre por compatibilidad del contrato interno.</summary>
+        /// <param name="idTerceroExterno">ID atribuido al rol externo por el documento.</param>
+        /// <param name="defaultDbAlias">Alias autenticado del catálogo.</param>
+        /// <param name="requestId">Correlación interna, sin valor en los filtros.</param>
+        /// <param name="cancellationToken">Cancelación antes y después del motor sin token.</param>
+        /// <returns>Existencia por éxito de consulta; un fallo técnico no se transforma en ausencia.</returns>
+        public Task<bool> TerceroExternoExistsAsync(
+            long idTerceroExterno, string defaultDbAlias, string requestId, CancellationToken cancellationToken)
+            => ConsultarExistenciaExternaCopiaAsync(idTerceroExterno, defaultDbAlias, cancellationToken);
 
         /// <summary>Anexa el expediente acreditado únicamente al destino resuelto y conserva atomicidad con su vínculo.</summary>
         /// <param name="command">Comando interno con ambas identidades y alias preparados.</param>
