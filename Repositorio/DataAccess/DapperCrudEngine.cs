@@ -30,6 +30,9 @@ namespace MiApp.Repository.DataAccess
     }
     public interface IDapperCrudDispatchTransactionEngine
     {
+        Task<QueryResult<int>> InsertDispatchWithAttachmentsAtomicAsync(QueryOptions outbox, QueryOptions idempotency,
+            QueryOptions initialState, IReadOnlyList<QueryOptions> attachments, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException("Attachment transaction not supported.");
         Task<QueryResult<int>> InsertDispatchAtomicAsync(QueryOptions outbox, QueryOptions idempotency,
             QueryOptions initialState, CancellationToken cancellationToken = default);
     }

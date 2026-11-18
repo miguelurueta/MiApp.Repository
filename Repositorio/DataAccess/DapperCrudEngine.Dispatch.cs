@@ -8,8 +8,8 @@ namespace MiApp.Repository.DataAccess;
 
 public partial class DapperCrudEngine
 {
-    public async Task<QueryResult<int>> InsertDispatchAtomicAsync(QueryOptions outbox, QueryOptions idempotency,
-        QueryOptions initialState, CancellationToken cancellationToken = default)
+    public async Task<QueryResult<int>> InsertDispatchWithAttachmentsAtomicAsync(QueryOptions outbox, QueryOptions idempotency,
+        QueryOptions initialState, IReadOnlyList<QueryOptions> attachments, CancellationToken cancellationToken = default)
     {
         static QueryResult<int> Fail(int code, Exception? cause = null) => new()
         {
@@ -61,6 +61,15 @@ public partial class DapperCrudEngine
             var indexes = await db.ExecuteScalarAsync<int>(new CommandDefinition(uniqueSql,
                 new { Table = idempotency.TableName }, cancellationToken: cancellationToken));
             if (tables != 3 || indexes == 0) return Fail(412);
+            if (attachments.Count > 0)
+            {
+                if (attachments.Count > 100 || attachments.Any(a => a.TableName != "ra_email_outbox_adjunto"
+                    || a.DefaultAlias != outbox.DefaultAlias || a.ReglasValidacionCampo.Count == 0)) return Fail(400);
+                var attachmentTableValid = await db.ExecuteScalarAsync<int>(new CommandDefinition(
+                    "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @Table AND ENGINE = 'InnoDB'",
+                    new { Table = "ra_email_outbox_adjunto" }, cancellationToken: cancellationToken));
+                if (attachmentTableValid != 1) return Fail(412);
+            }
 
             static string InsertSql(string table, Dictionary<string, object> values) =>
                 $"INSERT INTO {table} ({string.Join(",", values.Keys.Select(Identifier))}) VALUES ({string.Join(",", values.Keys.Select(k => "@" + k))})";
@@ -85,14 +94,21 @@ public partial class DapperCrudEngine
                 stage = 3;
                 await db.ExecuteAsync(new CommandDefinition(InsertSql(stateTable, stateValues), stateValues,
                     transaction, cancellationToken: cancellationToken));
+                stage = 4;
+                foreach (var attachment in attachments)
+                {
+                    var values = new Dictionary<string, object>(attachment.ReglasValidacionCampo) { ["id_email_outbox"] = id };
+                    await db.ExecuteAsync(new CommandDefinition(InsertSql(Identifier(attachment.TableName), values),
+                        values, transaction, cancellationToken: cancellationToken));
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 await transaction.CommitAsync(cancellationToken);
-                return new QueryResult<int> { Success = true, Data = new[] { id }, TotalRecords = 3, Message = "Despacho atomico creado." };
+                return new QueryResult<int> { Success = true, Data = new[] { id }, TotalRecords = 3 + attachments.Count, Message = "Despacho atomico creado." };
             }
             catch (Exception primary)
             {
                 var diagnostic = new DatabaseOperationDiagnostics();
-                diagnostic.Capture(stage == 1 ? "insert-outbox" : stage == 2 ? "insert-reservation" : "insert-state", primary);
+                diagnostic.Capture(stage == 1 ? "insert-outbox" : stage == 2 ? "insert-reservation" : stage == 3 ? "insert-state" : "insert-attachment", primary);
                 try { await transaction.RollbackAsync(CancellationToken.None); }
                 catch (Exception secondary) { diagnostic.CaptureSecondary("rollback", secondary); }
                 if (primary is OperationCanceledException) throw;

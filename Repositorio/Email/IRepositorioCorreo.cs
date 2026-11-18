@@ -5,6 +5,11 @@ namespace MiApp.Repository.Repositorio.Email;
 
 public interface IRepositorioCorreo
 {
+    Task<AppResponses<List<RaEmailOutboxAdjunto>>> ObtenerAdjuntosAsync(int idEmailOutbox, string defaultDbAlias, CancellationToken ct = default)
+        => Task.FromResult(new AppResponses<List<RaEmailOutboxAdjunto>> { success = false, data = [], message = "EMAIL_ATTACHMENTS_UNAVAILABLE" });
+    Task<AppResponses<int>> RegistrarDespachoConAdjuntosAtomicoAsync(RaEmailOutbox outbox, RaEmailIdempotencia reservation,
+        RaEmailEstado initialState, IReadOnlyList<RaEmailOutboxAdjunto> attachments, string defaultDbAlias, CancellationToken ct = default)
+        => Task.FromResult(new AppResponses<int> { success = false, message = "EMAIL_ATTACHMENTS_UNAVAILABLE" });
     Task<AppResponses<List<RaEmailConfiguracionEmpresa>>> ObtenerRemitentesEmpresaAsync(int idEmpresa, string? fromEmail, string defaultDbAlias, CancellationToken ct = default);
     Task<AppResponses<int>> RegistrarDespachoAtomicoAsync(RaEmailOutbox outbox, RaEmailIdempotencia reservation, RaEmailEstado initialState, string defaultDbAlias, CancellationToken ct = default);
     Task<AppResponses<int>> RegistrarEnvioAtomicoAsync(RaEmailOutbox entity, string defaultDbAlias, CancellationToken cancellationToken = default);
