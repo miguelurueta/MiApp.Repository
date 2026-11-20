@@ -10,6 +10,11 @@ public sealed partial class RepositorioCorreo
     /// <summary>Confirma las tres entidades en una sola transaccion. No altera el registro legado de dos entidades.</summary>
     public async Task<AppResponses<int>> RegistrarDespachoAtomicoAsync(RaEmailOutbox outbox,
         RaEmailIdempotencia reservation, RaEmailEstado initialState, string defaultDbAlias, CancellationToken ct = default)
+        => await RegistrarDespachoConAdjuntosAtomicoAsync(outbox, reservation, initialState, [], defaultDbAlias, ct);
+
+    public async Task<AppResponses<int>> RegistrarDespachoConAdjuntosAtomicoAsync(RaEmailOutbox outbox,
+        RaEmailIdempotencia reservation, RaEmailEstado initialState, IReadOnlyList<RaEmailOutboxAdjunto> attachments,
+        string defaultDbAlias, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(defaultDbAlias) || outbox is null || reservation is null || initialState is null)
@@ -30,7 +35,18 @@ public sealed partial class RepositorioCorreo
             return Failure<int>("EMAIL_REQUEST_INVALID", "Las entidades del despacho no son consistentes.");
         if (_dapperCrudEngine is not IDapperCrudDispatchTransactionEngine engine)
             return Failure<int>("EMAIL_TRANSACTION_UNAVAILABLE", "La persistencia atomica de despacho no esta disponible.");
+        if (attachments is null || attachments.Count != outbox.CantidadAdjuntos || attachments.Count > 100
+            || (attachments.Count == 0 ? outbox.HashManifiestoAdjuntos is not null : string.IsNullOrWhiteSpace(outbox.HashManifiestoAdjuntos))
+            || attachments.Any(a => a.IdEmailOutbox != 0 || a.IdEmailOutboxAdjunto != 0 || a.Orden <= 0
+                || a.TamanoBytes < 0 || !Validator.TryValidateObject(a, new ValidationContext(a), new List<ValidationResult>(), true))
+            || attachments.Select(a => a.Orden).Distinct().Count() != attachments.Count)
+            return Failure<int>("EMAIL_ATTACHMENT_INVALID", "El manifiesto de adjuntos no es valido.");
         var outboxValues = OutboxValues(outbox);
+        if (attachments.Count > 0)
+        {
+            outboxValues["cantidad_adjuntos"] = outbox.CantidadAdjuntos;
+            outboxValues["hash_manifiesto_adjuntos"] = outbox.HashManifiestoAdjuntos;
+        }
         var reservationValues = IdempotenciaValues(reservation);
         var stateValues = EstadoValues(initialState);
         var now = DateTime.UtcNow;
@@ -40,10 +56,15 @@ public sealed partial class RepositorioCorreo
         stateValues["created_at"] = now;
         try
         {
-            var result = await engine.InsertDispatchAtomicAsync(
+            var result = attachments.Count == 0 ? await engine.InsertDispatchAtomicAsync(
                 BuildWrite("ra_email_outbox", defaultDbAlias, outboxValues, null),
                 BuildWrite("ra_email_idempotencia", defaultDbAlias, reservationValues, null),
-                BuildWrite("ra_email_estado", defaultDbAlias, stateValues, null), ct);
+                BuildWrite("ra_email_estado", defaultDbAlias, stateValues, null), ct)
+                : await engine.InsertDispatchWithAttachmentsAtomicAsync(
+                    BuildWrite("ra_email_outbox", defaultDbAlias, outboxValues, null),
+                    BuildWrite("ra_email_idempotencia", defaultDbAlias, reservationValues, null),
+                    BuildWrite("ra_email_estado", defaultDbAlias, stateValues, null),
+                    attachments.Select(a => BuildWrite("ra_email_outbox_adjunto", defaultDbAlias, AttachmentValues(a), null)).ToArray(), ct);
             if (result.Success) return Success("RegistrarDespachoAtomico", result.Data.Single(), "Despacho registrado.");
             return Failure<int>(result.ErrorCode == 409 ? "EMAIL_IDEMPOTENCY_DUPLICATE" : "EMAIL_TRANSACTION_FAILED",
                 "No fue posible registrar el despacho atomico.", errors: [new EmailRepositoryDiagnostic { Type = "Technical", Code = result.ErrorCode == 409 ? "EMAIL_IDEMPOTENCY_DUPLICATE" : "EMAIL_TRANSACTION_FAILED", Message = "No fue posible registrar el despacho atomico.", UserMessage = "No fue posible registrar el despacho atomico.", Cause = result.Cause, EngineCode = result.ErrorCode, Operation = "RegistrarDespachoAtomicoAsync" }]);
@@ -51,4 +72,19 @@ public sealed partial class RepositorioCorreo
         catch (OperationCanceledException) { throw; }
         catch (Exception exception) { return Failure<int>("EMAIL_TRANSACTION_FAILED", "No fue posible registrar el despacho atomico.", errors: [new EmailRepositoryDiagnostic { Type = "Technical", Code = "EMAIL_TRANSACTION_FAILED", Message = "No fue posible registrar el despacho atomico.", UserMessage = "No fue posible registrar el despacho atomico.", Cause = exception, Operation = "RegistrarDespachoAtomicoAsync" }]); }
     }
+
+    public Task<AppResponses<List<RaEmailOutboxAdjunto>>> ObtenerAdjuntosAsync(int idEmailOutbox, string defaultDbAlias, CancellationToken ct = default)
+        => idEmailOutbox <= 0
+            ? Task.FromResult(Failure<List<RaEmailOutboxAdjunto>>("EMAIL_ATTACHMENT_INVALID", "Referencia de correo invalida."))
+            : QueryListAsync<RaEmailOutboxAdjunto>("ObtenerAdjuntos", "ra_email_outbox_adjunto", defaultDbAlias,
+                new() { ["id_email_outbox"] = idEmailOutbox }, 1, 200, ct, ["orden ASC"]);
+
+    private static Dictionary<string, object?> AttachmentValues(RaEmailOutboxAdjunto a) => new()
+    {
+        ["referencia_archivo"] = a.ReferenciaArchivo, ["nombre_archivo"] = a.NombreArchivo,
+        ["tipo_contenido"] = a.TipoContenido, ["tamano_bytes"] = a.TamanoBytes, ["hash_sha256"] = a.HashSha256,
+        ["orden"] = a.Orden, ["rol_adjunto"] = a.RolAdjunto, ["nombre_gabinete_origen"] = a.NombreGabineteOrigen,
+        ["id_documento_origen"] = a.IdDocumentoOrigen, ["version_origen"] = a.VersionOrigen,
+        ["created_at"] = DateTime.UtcNow, ["created_by"] = a.CreatedBy
+    };
 }
