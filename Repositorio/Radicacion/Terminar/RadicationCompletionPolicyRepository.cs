@@ -2,14 +2,32 @@ using MiApp.DTOs.DTOs.Errors;
 using MiApp.DTOs.DTOs.Utilidades;
 using MiApp.Models.Models.Radicacion.Terminar;
 using MiApp.Repository.DataAccess;
+using MiApp.Repository.Repositorio.DataAccess;
 
 namespace MiApp.Repository.Repositorio.Radicacion.Terminar;
 
 public interface IRadicationCompletionPolicyRepository
 {
+    /// <summary>Conserva la consulta histórica para consumidores que no solicitan captura interna.</summary>
+    /// <param name="idEstadoRadicado">Estado de Radicación que se consulta sin modificarlo.</param>
+    /// <param name="defaultDbAlias">Alias autorizado de la base de Radicación.</param>
+    /// <param name="cancellationToken">Cancelación de la lectura.</param>
+    /// <returns>Registro único o rechazo compatible con el contrato histórico.</returns>
     Task<AppResponses<RadicationCompletionPolicyRecord>> GetAsync(
         long idEstadoRadicado,
         string defaultDbAlias,
+        CancellationToken cancellationToken);
+
+    /// <summary>Consulta el registro y conserva el fallo de datos fuera de la respuesta serializable.</summary>
+    /// <param name="idEstadoRadicado">Identificador del estado consultado.</param>
+    /// <param name="defaultDbAlias">Alias autorizado de Radicación.</param>
+    /// <param name="diagnostico">Captura interna por llamada; distingue fallo aun cuando no existe excepción.</param>
+    /// <param name="cancellationToken">Cancelación de la lectura.</param>
+    /// <returns>Resultado compatible que distingue ausencia y ambigüedad mediante códigos internos controlados.</returns>
+    Task<AppResponses<RadicationCompletionPolicyRecord>> ConsultarPoliticaTerminacionRadicacionAsync(
+        long idEstadoRadicado,
+        string defaultDbAlias,
+        DatabaseOperationDiagnostics? diagnostico,
         CancellationToken cancellationToken);
 }
 
@@ -22,9 +40,27 @@ public sealed class RadicationCompletionPolicyRepository : IRadicationCompletion
         _dapperCrudEngine = dapperCrudEngine;
     }
 
-    public async Task<AppResponses<RadicationCompletionPolicyRecord>> GetAsync(
+    /// <summary>Conserva la entrada histórica y delega a la lectura diagnóstica sin exponer contexto interno.</summary>
+    /// <param name="idEstadoRadicado">Estado de Radicación que se consulta.</param>
+    /// <param name="defaultDbAlias">Alias autorizado de Radicación.</param>
+    /// <param name="cancellationToken">Cancelación de la lectura.</param>
+    /// <returns>Registro único o error compatible con los consumidores existentes.</returns>
+    public Task<AppResponses<RadicationCompletionPolicyRecord>> GetAsync(
         long idEstadoRadicado,
         string defaultDbAlias,
+        CancellationToken cancellationToken) =>
+        ConsultarPoliticaTerminacionRadicacionAsync(idEstadoRadicado, defaultDbAlias, null, cancellationToken);
+
+    /// <summary>Lee el registro sin escrituras y conserva la causa de datos en una captura exclusiva de la llamada.</summary>
+    /// <param name="idEstadoRadicado">Identificador positivo del estado consultado.</param>
+    /// <param name="defaultDbAlias">Alias de datos autorizado por el servidor.</param>
+    /// <param name="diagnostico">Captura interna del fallo principal, incluso si el motor no entrega excepción.</param>
+    /// <param name="cancellationToken">Cancelación que se propaga sin convertirla en error de datos.</param>
+    /// <returns>Registro único o rechazo histórico; ausencia y ambigüedad no se confunden con falla de lectura.</returns>
+    public async Task<AppResponses<RadicationCompletionPolicyRecord>> ConsultarPoliticaTerminacionRadicacionAsync(
+        long idEstadoRadicado,
+        string defaultDbAlias,
+        DatabaseOperationDiagnostics? diagnostico,
         CancellationToken cancellationToken)
     {
         if (idEstadoRadicado <= 0)
@@ -56,6 +92,7 @@ public sealed class RadicationCompletionPolicyRepository : IRadicationCompletion
 
             if (!result.Success)
             {
+                diagnostico?.Capture("read-radication-policy", result.Cause);
                 return Failure(
                     "RADICACION_RECORD_NOT_FOUND_OR_NOT_AVAILABLE",
                     "La consulta de estado no fue satisfactoria.",
@@ -94,8 +131,9 @@ public sealed class RadicationCompletionPolicyRepository : IRadicationCompletion
         {
             throw;
         }
-        catch
+        catch (Exception exception)
         {
+            diagnostico?.Capture("read-radication-policy", exception);
             return Failure(
                 "RADICACION_RECORD_NOT_FOUND_OR_NOT_AVAILABLE",
                 "Error técnico sanitizado al consultar el estado.",
