@@ -21,8 +21,31 @@ public interface IAgentContextEvidenceRepository
     Task<RespuestaHistoricalDocumentReadModel?> DocumentAsync(long id, string alias);
     Task<bool> CanReadAsync(long daUserId, string cabinet, long documentId, string alias);
 }
-public sealed class AgentContextEvidenceRepository(IDapperCrudEngine engine, IDbConnectionFactory connections) : IAgentContextEvidenceRepository
+/// <summary>Conserva evidencia histórica y delega su permiso de lectura al contrato común.</summary>
+public sealed class AgentContextEvidenceRepository : IAgentContextEvidenceRepository
 {
+    private readonly IDapperCrudEngine engine;
+    private readonly IDbConnectionFactory connections;
+    private readonly MiApp.Repository.Repositorio.DocumentProcessing.IntegracionAlmacenamientoContextoSolicitud.IStorageProcessingReadAuthorizationRepository authorization;
+
+    /// <summary>Conserva la firma de construcción histórica de dos argumentos, incluida su compatibilidad binaria.</summary>
+    /// <param name="engine">Motor Dapper existente.</param>
+    /// <param name="connections">Catálogo de alias del servidor.</param>
+    public AgentContextEvidenceRepository(IDapperCrudEngine engine, IDbConnectionFactory connections)
+        : this(engine, connections, new MiApp.Repository.Repositorio.DocumentProcessing.IntegracionAlmacenamientoContextoSolicitud.StorageProcessingReadAuthorizationRepository(engine, connections)) { }
+
+    /// <summary>Permite inyectar el lector común al componer el módulo sin modificar los consumidores históricos.</summary>
+    /// <param name="engine">Motor Dapper existente.</param>
+    /// <param name="connections">Catálogo de alias del servidor.</param>
+    /// <param name="readAuthorization">Contrato común de lectura documental vigente.</param>
+    public AgentContextEvidenceRepository(IDapperCrudEngine engine, IDbConnectionFactory connections,
+        MiApp.Repository.Repositorio.DocumentProcessing.IntegracionAlmacenamientoContextoSolicitud.IStorageProcessingReadAuthorizationRepository readAuthorization)
+    {
+        this.engine = engine;
+        this.connections = connections;
+        authorization = readAuthorization;
+    }
+
     private static void EnsureAlias(IDbConnectionFactory factory, string alias)
     {
         if (!factory.GetAvailableAliases().Contains(alias, StringComparer.OrdinalIgnoreCase)) throw new UnauthorizedAccessException();
@@ -72,34 +95,19 @@ public sealed class AgentContextEvidenceRepository(IDapperCrudEngine engine, IDb
             Columns = ["id AS Id", "id_respuesta_radicado AS IdRespuestaRadicado", "id_documento AS IdDocumento", "gabinete AS Gabinete",
                 "stable_source_id AS StableSourceId", "fragments_json AS FragmentsJson", "metadata_json AS MetadataJson", "content_hash AS ContentHash", "extraction_status AS ExtractionStatus"],
             Filters = new() { ["id"] = id }, Limit = 1 })).SingleOrDefault();
+    /// <summary>Conserva la autorización histórica mediante el lector común sin hacer depender el núcleo de AgentContext.</summary>
+    /// <param name="daUserId">Actor DocuArchi acreditado.</param>
+    /// <param name="cabinet">Gabinete que se contrasta con metadatos del servidor.</param>
+    /// <param name="documentId">Documento solicitado dentro del gabinete.</param>
+    /// <param name="alias">Alias acreditado del servidor.</param>
+    /// <returns>Acceso histórico permitido o denegado; conserva envoltura de fallos de lectura existente.</returns>
+    /// <remarks>CanReadAsync conserva el contrato público previo y sus consumidores.</remarks>
     public async Task<bool> CanReadAsync(long daUserId, string cabinet, long documentId, string alias)
     {
-        if (daUserId <= 0 || documentId <= 0 || !Regex.IsMatch(cabinet, "\\A[A-Za-z0-9_]{1,80}\\z")) return false;
-        // Cabinet names must exist in server route metadata before being used as SQL identifiers.
-        var routes = await Rows<CabinetRow>(new QueryOptions { TableName = "system1rut", DefaultAlias = alias, Columns = ["gabinete AS Cabinet"],
-            Filters = new() { ["gabinete"] = cabinet, ["tipo_rut"] = 1, ["est_rut"] = 1 }, Limit = 100 });
-        if (routes.Length == 0 || routes.Select(r => r.Cabinet).Distinct(StringComparer.Ordinal).Count() != 1) return false;
-        var groups = await Rows<GroupRow>(new QueryOptions { TableName = "relacion_usu_grup", DefaultAlias = alias,
-            Columns = ["GRUPOS_DA_Clave_Grupo AS GroupId"], Filters = new() { ["USUARIOS_DA_Clave_Usuario"] = daUserId }, Limit = 2 });
-        if (groups.Length > 1) return false;
-        PermissionRow? permission = null;
-        if (groups.FirstOrDefault()?.GroupId is > 0)
-        {
-            var groupPermissions = await Rows<PermissionRow>(new QueryOptions { TableName = "permisos_grupos_gabinetes", DefaultAlias = alias,
-                Columns = ["CONSULTA_IMAGEN AS Allowed"], Filters = new() { ["GRUPOS_DA_Clave_Grupo"] = groups[0].GroupId, ["NOMBRE_GABINETE"] = cabinet }, Limit = 2 });
-            if (groupPermissions.Length > 1) return false;
-            permission = groupPermissions.SingleOrDefault();
-        }
-        if (permission is null)
-        {
-            var userPermissions = await Rows<PermissionRow>(new QueryOptions { TableName = "permisos_usuarios_gabinetes", DefaultAlias = alias,
-                Columns = ["CONSULTA_IMAGEN AS Allowed"], Filters = new() { ["USUARIOS_DA_Clave_Usuario"] = daUserId, ["NOMBRE_GABINETE"] = cabinet }, Limit = 2 });
-            if (userPermissions.Length > 1) return false;
-            permission = userPermissions.SingleOrDefault();
-        }
-        if (permission?.Allowed != 1) return false;
-        return (await Rows<IdRow>(new QueryOptions { TableName = routes[0].Cabinet, DefaultAlias = alias, Columns = ["ID AS Id"],
-            Filters = new() { ["ID"] = documentId }, Limit = 1 })).Length == 1;
+        try { return await authorization.PuedeLeerDocumentoAsync(daUserId, cabinet, documentId, alias); }
+        catch (MiApp.Models.Models.DocumentProcessing.IntegracionAlmacenamientoContextoSolicitud.StorageProcessingException error)
+            when (error.Code == "STORAGE_PROCESSING_AUTHORIZATION_FAILED")
+        { throw new AgentContextRepositoryFailure(error.InnerException, "read-evidence"); }
     }
     private sealed class CabinetRow { public string Cabinet { get; set; } = ""; }
     private sealed class GroupRow { public int GroupId { get; set; } }

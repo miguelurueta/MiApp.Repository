@@ -78,7 +78,7 @@ public sealed class StorageProcessingStore(IDbConnectionFactory connections, IDa
             Ensure(result);
             return DateTime.SpecifyKind(result.Data.Single().Value, DateTimeKind.Utc);
         }
-        private static readonly HashSet<string> Tables = ["policy", "policy_audit", "manifest", "manifest_file", "intent", "extraction_link", "retention_reference", "dispatch_attempt", "dispatch", "backfill"];
+        private static readonly HashSet<string> Tables = ["policy", "policy_audit", "manifest", "manifest_file", "intent", "extraction_link", "retention_reference", "dispatch_attempt", "dispatch", "backfill", "admin_operation"];
         private static readonly HashSet<string> ExistingTables = ["ra_docproc_job", "ra_docproc_artifact", "ra_ocr_job", "ra_ocr_artifact", "ra_ocr_text_chunk", "ra_office_job", "ra_office_artifact", "ra_office_text_chunk", "ra_ocr_profile_config", "ra_ocr_engine_config", "ra_office_profile_config", "ra_office_engine_config"];
         private static string Table(string table) => Tables.Contains(table) ? "ra_docproc_storage_" + table
             : ExistingTables.Contains(table) ? table : throw new StorageProcessingException("STORAGE_PROCESSING_TABLE_INVALID");

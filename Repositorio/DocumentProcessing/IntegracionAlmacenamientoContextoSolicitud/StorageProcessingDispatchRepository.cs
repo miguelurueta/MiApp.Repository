@@ -13,6 +13,13 @@ public interface IStorageProcessingDispatchRepository
         string owner, int leaseSeconds, int maxConcurrentDocuments, CancellationToken token = default);
     Task<bool> RenewAsync(StorageProcessingClaim claim, int leaseSeconds, CancellationToken token = default);
     Task<int> ConsecutiveFailuresAsync(StorageProcessingIdentity identity, long intentId, int limit, CancellationToken token = default);
+    /// <summary>Reintenta un hijo fallido recuperable tras validar lease, política y cupo; una solicitud administrativa habilita un intento explícito sin borrar el historial.</summary>
+    /// <param name="claim">Claim vigente del dispatcher.</param>
+    /// <param name="fileId">Archivo del manifiesto que produjo el hijo.</param>
+    /// <param name="maxAttempts">Límite de reintentos automáticos; un comando manual permite un intento adicional.</param>
+    /// <param name="maxBackoffSeconds">Espera máxima entre reintentos automáticos.</param>
+    /// <param name="token">Cancelación de la transacción.</param>
+    /// <returns>Estado de espera, pausa, aceptación o no recuperable; conserva los jobs originales y su contador de intentos.</returns>
     Task<StorageProcessingRetry> RetryFailedChildAsync(StorageProcessingClaim claim, long fileId, int maxAttempts, int maxBackoffSeconds, CancellationToken token = default);
     Task<bool> ReleaseAsync(StorageProcessingClaim claim, string? finalState = null, string? errorCode = null,
         DateTime? nextAttemptAt = null, CancellationToken token = default, int? retryAfterSeconds = null);
@@ -26,6 +33,13 @@ public sealed class StorageProcessingDispatchRepository(StorageProcessingStore s
 {
     public sealed class CountRow { public long Value { get; set; } }
 
+    /// <summary>Reintenta un hijo fallido recuperable tras validar lease, política y cupo; una solicitud administrativa habilita un intento explícito sin borrar el historial.</summary>
+    /// <param name="claim">Claim vigente del dispatcher.</param>
+    /// <param name="fileId">Archivo del manifiesto que produjo el hijo.</param>
+    /// <param name="maxAttempts">Límite de reintentos automáticos; un comando manual permite un intento adicional.</param>
+    /// <param name="maxBackoffSeconds">Espera máxima entre reintentos automáticos.</param>
+    /// <param name="token">Cancelación de la transacción.</param>
+    /// <returns>Estado de espera, pausa, aceptación o no recuperable; conserva los jobs originales y su contador de intentos.</returns>
     public Task<StorageProcessingRetry> RetryFailedChildAsync(StorageProcessingClaim claim, long fileId, int maxAttempts, int maxBackoffSeconds, CancellationToken token = default)
     {
         if (maxAttempts is < 1 or > 100 || maxBackoffSeconds is < 1 or > 3600) throw new StorageProcessingException("STORAGE_PROCESSING_DISPATCH_OPTIONS_INVALID");
@@ -48,7 +62,7 @@ public sealed class StorageProcessingDispatchRepository(StorageProcessingStore s
                 attempts = child.AttemptCount; code = child.ErrorCode; status = child.Status; profileId = child.ProfileConfigId;
             }
             else return new StorageProcessingRetry("not_retryable");
-            if (status != "failed" || attempts >= maxAttempts || code is not ("CTX_HIST_OCR_TIMEOUT" or "OCR_TIMEOUT" or "OCR_JOB_TIMEOUT" or "OFFICE_CONVERSION_TIMEOUT" or "OFFICE_PROVIDER_TIMEOUT" or "OFFICE_WORKER_TIMEOUT"))
+            if (status != "failed" || (attempts >= maxAttempts && dispatch.Status != "retry_requested") || code is not ("CTX_HIST_OCR_TIMEOUT" or "OCR_TIMEOUT" or "OCR_JOB_TIMEOUT" or "OFFICE_CONVERSION_TIMEOUT" or "OFFICE_PROVIDER_TIMEOUT" or "OFFICE_WORKER_TIMEOUT"))
                 return new StorageProcessingRetry("not_retryable");
             if (!claim.CanCreateJobs || !matches || !profile.IsActive || !engine.IsActive)
                 return new StorageProcessingRetry("paused", 5);
@@ -59,7 +73,7 @@ public sealed class StorageProcessingDispatchRepository(StorageProcessingStore s
                 if (!officeProfile.IsActive || !officeEngine.IsActive) return new StorageProcessingRetry("paused", 5);
                 capacity = officeEngine.MaxParallelJobs;
             }
-            if (dispatch.Status != "retry_waiting") {
+            if (dispatch.Status is not ("retry_waiting" or "retry_requested")) {
                 var delay = Math.Min(maxBackoffSeconds, 1 << Math.Min(Math.Max(1, attempts), 20));
                 await s.Update("dispatch", new() { ["id"] = dispatch.Id }, new() { ["status"] = "retry_waiting", ["revision"] = checked(dispatch.Revision + 1) }, scoped: false);
                 // Commit the due date with the waiting state. A crash before
@@ -132,6 +146,17 @@ public sealed class StorageProcessingDispatchRepository(StorageProcessingStore s
                 + "AND (next_attempt_at IS NULL OR next_attempt_at<=@dispatch_now) AND (lease_until IS NULL OR lease_until<=@dispatch_now)",
             parameters: new() { ["dispatch_now"] = await s.UtcNowAsync() }), token);
 
+    /// <summary>Adquiere el lease del dispatcher y recupera estado dispatched cuando ya existen jobs confirmados, sin duplicarlos.</summary>
+    /// <param name="identity">Identidad del documento en el ámbito acreditado.</param>
+    /// <param name="id">Intención candidata que se vuelve a bloquear y comprobar.</param>
+    /// <param name="revision">Revisión observada antes de adquirir el lease.</param>
+    /// <param name="policy">Política efectiva que se contrasta con configuración bloqueada.</param>
+    /// <param name="owner">Propietario nuevo y único del lease.</param>
+    /// <param name="leaseSeconds">Caducidad del lease entre diez y3600 segundos.</param>
+    /// <param name="maxConcurrentDocuments">Cupo máximo de documentos compatible con el motor.</param>
+    /// <param name="token">Cancelación de la transacción.</param>
+    /// <returns>Claim adquirido o null ante carrera, cupo, revisión, lease o política incompatibles; conserva jobs y snapshots existentes.</returns>
+    /// <remarks>ClaimAsync conserva el contrato público utilizado por el dispatcher existente.</remarks>
     public Task<StorageProcessingClaim?> ClaimAsync(StorageProcessingIdentity identity, long id, long revision, StorageProcessingEffectivePolicy policy,
         string owner, int leaseSeconds, int maxConcurrentDocuments, CancellationToken token = default)
     {
@@ -169,10 +194,22 @@ public sealed class StorageProcessingDispatchRepository(StorageProcessingStore s
             var oldAttempts = await s.Rows<StorageProcessingDispatchAttempt>("dispatch_attempt", new() { ["intent_id"] = id, ["status"] = "running" }, true, 1000);
             foreach (var old in oldAttempts)
                 await s.Update("dispatch_attempt", new() { ["id"] = old.Id, ["status"] = "running" }, new() { ["status"] = "expired", ["finished_at"] = now });
+            var targetState = row.Status == "dispatched" ? "dispatched" : "ready";
+            if (canCreate && targetState == "ready") {
+                var committed = (await s.Rows<CountRow>("dispatch", new() { ["intent_id"] = id }, limit: 1,
+                    condition: "AND docproc_job_id IS NOT NULL", select: "COUNT(*) AS Value")).Single().Value;
+                if (committed > 0) {
+                    var context = new StorageProcessingTransitionContext(PhysicalConfirmed: true, ManifestStable: true,
+                        PolicyAllowsDispatch: true, HasJobs: true, RetryableFailure: row.Status == "failed");
+                    if (row.Status != "ready") StorageProcessingIntentStateMachine.Validate(row.Status, "ready", context);
+                    StorageProcessingIntentStateMachine.Validate("ready", "dispatched", context);
+                    targetState = "dispatched";
+                }
+            }
             row.Revision = checked(row.Revision + 1);
             row.Attempts = checked(row.Attempts + 1);
             row.LeaseOwner = owner; row.LeaseUntil = now.AddSeconds(leaseSeconds);
-            row.Status = row.Status == "dispatched" ? "dispatched" : "ready";
+            row.Status = targetState;
             if (!await s.Update("intent", IdentityFilter(identity, id), new() {
                 ["revision"] = row.Revision, ["attempts"] = row.Attempts, ["lease_owner"] = owner,
                 ["lease_until"] = row.LeaseUntil, ["status"] = row.Status, ["next_attempt_at"] = null, ["updated_at"] = now
