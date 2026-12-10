@@ -145,6 +145,23 @@ public sealed class RbacSesionRepositorio(RbacAdministracionContexto contexto, I
     }
 
 
+    /// <summary>Inserta un perfil o una membresía con el motor transaccional existente, sin confirmar recursos prestados.</summary>
+    /// <param name="tabla">Tabla fija de recurso: adm_perfil o adm_usuario_perfil.</param>
+    /// <param name="valores">Columnas cerradas construidas por el repositorio, nunca por binding HTTP.</param>
+    /// <returns>Tarea completada solo si se insertó exactamente una fila.</returns>
+    public async Task InsertarRecursoGestionRbacEnTransaccionAsync(string tabla, Dictionary<string,object?> valores)
+    {
+        if(!permiteEscritura || engine is not IDapperCrudTransactionalEngine escritura || tabla is not ("adm_perfil" or "adm_usuario_perfil"))
+            throw new RbacAdministracionException("RBAC_SOLICITUD_INVALIDA","persistencia","insertar_recurso");
+        var resultado=await escritura.InsertExactBeginTransV2Async(new QueryOptions {
+            TableName=tabla,DefaultAlias=contexto.Alias,EnableAudit=false,
+            ReglasValidacionCampo=valores.ToDictionary(x=>x.Key,x=>x.Value!),
+            CampoParameterRegla=valores.Keys.Select(nombre=>new CampoParameterRegla {Nombre=nombre,CampoTipo=new CampoTipo {Tipo="object"}}).ToList()
+        },conexion,transaccion,cancellationToken).ConfigureAwait(false);
+        if(!resultado.Success)throw CrearExcepcionRbacDesdeResultadoMotor(resultado,"persistencia","insertar_recurso");
+        if(resultado.TotalRecords!=1)throw new RbacAdministracionException("RBAC_OPERACION_FALLIDA","persistencia","validar_insercion");
+    }
+
     /// <summary>Ejecuta una consulta construida en Repository y conserva causa incluso en resultado fallido sin excepción.</summary>
     /// <typeparam name="T">Modelo interno de proyección.</typeparam>
     /// <param name="consulta">Opciones cerradas por el repositorio; no proceden de HTTP.</param>
