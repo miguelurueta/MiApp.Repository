@@ -53,7 +53,7 @@ public sealed class RbacGestionPerfilesRepository(IRbacUnidadTrabajo unidad,IRba
             return new RbacRevisionGestion {Estado=estado,Impacto=revisar(estado)};
         },cancellationToken);
 
-    /// <summary>El callback solo se ejecuta si la clave es nueva; un replay no compara la huella de impacto ya consumida.</summary>
+    /// <summary>Resuelve replay antes del callback; distingue estado esperado de huella obsoletos y conserva su causa controlada sin mutar el recurso.</summary>
     /// <param name="contexto">Ámbito acreditado del actor.</param>
     /// <param name="comando">Contrato interno validado.</param>
     /// <param name="requestId">Correlación del servidor.</param>
@@ -66,9 +66,19 @@ public sealed class RbacGestionPerfilesRepository(IRbacUnidadTrabajo unidad,IRba
             if(comando.Familia=="perfil" && comando.Operacion=="crear")return await CrearPerfilVacioInactivoRbacAsync(sesion,comando).ConfigureAwait(false);
             var estado=await LeerEstadoCompletoGestionRbacAsync(sesion,comando,true).ConfigureAwait(false);
             var impacto=revisar(estado);
-            if(impacto.EstadoAnterior!=comando.EstadoEsperado || comando.HuellaImpactoEsperada is not null &&
-                !string.Equals(impacto.HuellaImpacto,comando.HuellaImpactoEsperada,StringComparison.Ordinal))
-                throw new RbacAdministracionException("RBAC_ESTADO_EN_CONFLICTO","concurrencia","comparar_revision");
+            if(impacto.EstadoAnterior!=comando.EstadoEsperado) {
+                var conflicto=new RbacAdministracionException("RBAC_ESTADO_EN_CONFLICTO","concurrencia","comparar_revision");
+                conflicto.Data["rbac.conflict.reason"]="estado_esperado";
+                conflicto.Data["rbac.conflict.resource"]=comando.Familia;
+                conflicto.Data["rbac.conflict.expected"]=comando.EstadoEsperado;
+                conflicto.Data["rbac.conflict.actual"]=impacto.EstadoAnterior;
+                throw conflicto;
+            }
+            if(comando.HuellaImpactoEsperada is not null && !string.Equals(impacto.HuellaImpacto,comando.HuellaImpactoEsperada,StringComparison.Ordinal)) {
+                var conflicto=new RbacAdministracionException("RBAC_ESTADO_EN_CONFLICTO","concurrencia","comparar_revision");
+                conflicto.Data["rbac.conflict.reason"]="huella_impacto";
+                throw conflicto;
+            }
             var perfil=estado.Perfiles.Single(p=>p.Codigo==comando.PerfilCodigo);
             var cambio=impacto.EstadoAnterior!=impacto.EstadoActual;
             if(comando.Operacion=="editar") {
