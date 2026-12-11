@@ -63,11 +63,12 @@ public sealed class RbacRegistroComandoRepository(IRbacUnidadTrabajo unidad) : I
                 throw new RbacAdministracionException("RBAC_ESTADO_EN_CONFLICTO","concurrencia","comparar_expectativa");
             if (resultado.PerfilId==0 || resultado.EstadoHttp is not (200 or 201)
                 || resultado.UsuariosAfectados<0
-                || resultado.RequiereNuevoLogin!=(resultado.CambioAplicado && (comando.Familia!="perfil" || comando.Operacion is "activar" or "desactivar"))
+                || resultado.RequiereNuevoLogin!=(comando.HuellaImpactoEsperada is not null ? resultado.CambioAplicado && resultado.UsuariosAfectados>0 : resultado.CambioAplicado && (comando.Familia!="perfil" || comando.Operacion is "activar" or "desactivar"))
                 || resultado.EstadoAnterior is not ("ausente" or "activo" or "inactivo")
                 || resultado.EstadoActual is not ("ausente" or "activo" or "inactivo")
                 || (comando.Familia=="perfil" && comando.Operacion=="crear") != (resultado.EstadoHttp==201)
-                || (comando.Operacion is "crear" or "activar" or "asignar" && resultado.EstadoActual!="activo")
+                || (comando.Operacion is "activar" or "asignar" && resultado.EstadoActual!="activo")
+                || (comando.Operacion=="crear" && resultado.EstadoActual!="inactivo")
                 || (comando.Operacion=="desactivar" && resultado.EstadoActual!="inactivo")
                 || (comando.Operacion=="editar" && resultado.EstadoActual!=resultado.EstadoAnterior)
                 || (comando.Operacion=="revocar" && resultado.EstadoActual!=(resultado.EstadoAnterior=="ausente" ? "ausente" : "inactivo")))

@@ -161,6 +161,7 @@ public sealed class RbacAdministracionConsultasRepository(IRbacUnidadTrabajo uni
                 campoBusqueda = c.Tipo == RbacConsultaTipo.PerfilUsuarios ? "remit_dest_interno.Login_Usuario" : "CONCAT(adm_perfil.codigo,' ',adm_perfil.nombre)";
                 condiciones.Add(c.Tipo == RbacConsultaTipo.PerfilUsuarios ? "BINARY adm_perfil.codigo=BINARY @perfil" : "adm_usuario_perfil.id_Remit_Dest_Int=@usuario");
                 q.RawParameters[c.Tipo == RbacConsultaTipo.PerfilUsuarios ? "perfil" : "usuario"] = c.Tipo == RbacConsultaTipo.PerfilUsuarios ? c.PerfilCodigo! : c.UsuarioId;
+                if(c.Tipo==RbacConsultaTipo.UsuarioPerfiles && c.PerfilCodigo is not null) { condiciones.Add("BINARY adm_perfil.codigo=BINARY @perfilExacto"); q.RawParameters["perfilExacto"]=c.PerfilCodigo; }
                 if (c.RelacionActiva.HasValue) { condiciones.Add("adm_usuario_perfil.activo=@relacion"); q.RawParameters["relacion"] = c.RelacionActiva.Value; }
                 q.OrderByFields = c.Tipo == RbacConsultaTipo.PerfilUsuarios
                     ? [new() { Column = "Login" }, new() { Column = "UsuarioId" }] : [new() { Column = "Codigo" }, new() { Column = "Id" }];
