@@ -145,13 +145,13 @@ public sealed class RbacSesionRepositorio(RbacAdministracionContexto contexto, I
     }
 
 
-    /// <summary>Inserta un perfil o una membresía con el motor transaccional existente, sin confirmar recursos prestados.</summary>
-    /// <param name="tabla">Tabla fija de recurso: adm_perfil o adm_usuario_perfil.</param>
+    /// <summary>Inserta un perfil, membresía o concesión con el motor transaccional existente, sin confirmar recursos prestados.</summary>
+    /// <param name="tabla">Tabla fija de recurso: adm_perfil, adm_usuario_perfil o adm_perfil_permiso.</param>
     /// <param name="valores">Columnas cerradas construidas por el repositorio, nunca por binding HTTP.</param>
     /// <returns>Tarea completada solo si se insertó exactamente una fila.</returns>
     public async Task InsertarRecursoGestionRbacEnTransaccionAsync(string tabla, Dictionary<string,object?> valores)
     {
-        if(!permiteEscritura || engine is not IDapperCrudTransactionalEngine escritura || tabla is not ("adm_perfil" or "adm_usuario_perfil"))
+        if(!permiteEscritura || engine is not IDapperCrudTransactionalEngine escritura || tabla is not ("adm_perfil" or "adm_usuario_perfil" or "adm_perfil_permiso"))
             throw new RbacAdministracionException("RBAC_SOLICITUD_INVALIDA","persistencia","insertar_recurso");
         var resultado=await escritura.InsertExactBeginTransV2Async(new QueryOptions {
             TableName=tabla,DefaultAlias=contexto.Alias,EnableAudit=false,
