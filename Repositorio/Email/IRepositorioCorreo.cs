@@ -5,6 +5,20 @@ namespace MiApp.Repository.Repositorio.Email;
 
 public interface IRepositorioCorreo
 {
+    /// <summary>Reclama el Outbox y guarda evidencias iniciales en una transaccion local, sin transporte.</summary>
+    /// <param name="outbox">Instantanea persistida previa, con remitente y clave de empresa confiables.</param>
+    /// <param name="evidencias">Filas iniciales ya preparadas, sin identificadores remotos ni documentos legales.</param>
+    /// <param name="estadoEsperado">Estado enviable observado.</param>
+    /// <param name="intentoEsperado">Version observada de la reclamacion.</param>
+    /// <param name="defaultDbAlias">Alias comun de la transaccion.</param>
+    /// <param name="cancellationToken">Cancelacion del llamador.</param>
+    /// <returns>True para ganador, false para reserva perdida o fallo controlado si no esta soportado.</returns>
+    Task<AppResponses<bool>> PrepararEnvioCertificadoAtomicoAsync(RaEmailOutbox outbox,
+        IReadOnlyList<RaEmailEvidenciaCertificada> evidencias, string estadoEsperado, int intentoEsperado,
+        string defaultDbAlias, CancellationToken cancellationToken = default)
+        => Task.FromResult(new AppResponses<bool> { success = false, data = false, message = "EMAIL_CERTIFIED_TRANSACTION_UNAVAILABLE" });
+
+
     Task<AppResponses<List<RaEmailOutboxAdjunto>>> ObtenerAdjuntosAsync(int idEmailOutbox, string defaultDbAlias, CancellationToken ct = default)
         => Task.FromResult(new AppResponses<List<RaEmailOutboxAdjunto>> { success = false, data = [], message = "EMAIL_ATTACHMENTS_UNAVAILABLE" });
     Task<AppResponses<int>> RegistrarDespachoConAdjuntosAtomicoAsync(RaEmailOutbox outbox, RaEmailIdempotencia reservation,
