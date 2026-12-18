@@ -6,9 +6,16 @@ namespace MiApp.Repository.Repositorio.GestorDocumental.ContextoDocumental;
 
 public enum ContextoDocumentalQueryStatus { Ready, NotFound, Forbidden, Ambiguous, InvalidConfiguration, WorkflowMismatch }
 
+/// <summary>Resultado interno de candidatos o rechazo, con causa opcional conservada sin alterar su constructor.</summary>
+/// <param name="Status">Estado controlado de resolución.</param>
+/// <param name="Candidates">Candidatos técnicos del contexto acreditado.</param>
 public sealed record ContextoDocumentalQueryResult(
     ContextoDocumentalQueryStatus Status,
-    IReadOnlyList<ContextoDocumentalCandidate> Candidates);
+    IReadOnlyList<ContextoDocumentalCandidate> Candidates)
+{
+    /// <summary>Causa interna disponible del resolutor, excluida del contrato serializado.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Exception? Causa { get; init; }
+}
 
 public sealed record WorkflowTaskContext(
     int IdTareaWorkflow,
@@ -64,6 +71,14 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
     private static readonly Regex SafeIdentifier = new(
         "^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    /// <summary>Consulta radicación por relación y radicador sin perder el fallo original del motor.</summary>
+    /// <param name="radicado">Radicado a acreditar.</param>
+    /// <param name="tipo">Filtro opcional entrante o saliente.</param>
+    /// <param name="defaultAlias">Alias documental del servidor.</param>
+    /// <param name="cancellationToken">Cancelación de admisión y retorno de lectura.</param>
+    /// <param name="usuarioId">Radicador acreditado opcional.</param>
+    /// <returns>Candidatos únicos o rechazo controlado; los errores de persistencia conservan causa y código.</returns>
+    /// <remarks>Nombre conservado por contrato público de IContextoDocumentalRepository y sus consumidores existentes; excepción LEG-07.</remarks>
     public async Task<ContextoDocumentalQueryResult> ResolveRadicacionAsync(
         string radicado, string? tipo, string defaultAlias, CancellationToken cancellationToken,
         int? usuarioId = null)
@@ -92,7 +107,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
             Filters = filters
         }).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!result.Success) throw new InvalidOperationException("Document context query failed.");
+        if (!result.Success) throw new InvalidOperationException("Document context query failed.", result.Cause) { Data = { ["CodigoResultadoListado"] = result.ErrorCode } };
 
         var rows = result.Data?.ToArray() ?? [];
         if (rows.Length == 0)
@@ -106,7 +121,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
                 Limit = 1
             }).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!existence.Success) throw new InvalidOperationException("Document context existence query failed.");
+            if (!existence.Success) throw new InvalidOperationException("Document context existence query failed.", existence.Cause) { Data = { ["CodigoResultadoListado"] = existence.ErrorCode } };
             return new(existence.Data?.Any() == true
                 ? ContextoDocumentalQueryStatus.Forbidden
                 : ContextoDocumentalQueryStatus.NotFound, []);
@@ -124,12 +139,18 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         return new(distinct == 1 ? ContextoDocumentalQueryStatus.Ready : ContextoDocumentalQueryStatus.Ambiguous, candidates);
     }
 
+    /// <summary>Comprueba el campo ENLASE en los metadatos del gabinete acreditado.</summary>
+    /// <param name="nombreGabinete">Gabinete de persistencia a contrastar.</param>
+    /// <param name="documentAlias">Alias documental del servidor.</param>
+    /// <param name="cancellationToken">Cancelación de las lecturas.</param>
+    /// <returns>True cuando existe un campo válido; rechaza configuración ambigua y conserva fallos del motor.</returns>
+    /// <remarks>Nombre conservado por contrato público de IContextoDocumentalRepository y sus consumidores existentes; excepción LEG-07.</remarks>
     public async Task<bool> HasDocumentRelationFieldAsync(
         string nombreGabinete, string documentAlias, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nombreGabinete);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentAlias);
-        var rows = await QueryAsync<FieldRow>(new QueryOptions
+        var rows = await ConsultarFilasContextoPersistidoAsync<FieldRow>(new QueryOptions
         {
             DefaultAlias = documentAlias.Trim(),
             TableName = "detalle_gabienete",
@@ -149,6 +170,14 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         return true;
     }
 
+    /// <summary>Consulta ruta y estado operativo de una tarea preservando las causas de lectura.</summary>
+    /// <param name="radicado">Radicado que debe corresponder a la tarea.</param>
+    /// <param name="idRutaWorkflow">Ruta positiva del contexto.</param>
+    /// <param name="idTareaWorkflow">Tarea positiva acreditada.</param>
+    /// <param name="workflowAlias">Alias Workflow del servidor.</param>
+    /// <param name="cancellationToken">Cancelación de las lecturas.</param>
+    /// <returns>Estado y tarea única o rechazo; no concede asignación ni publica causas.</returns>
+    /// <remarks>Nombre conservado por contrato público de IContextoDocumentalRepository y sus consumidores existentes; excepción LEG-07.</remarks>
     public async Task<WorkflowTaskContextQueryResult> ResolveWorkflowTaskAsync(
         string radicado, int idRutaWorkflow, int idTareaWorkflow, string workflowAlias,
         CancellationToken cancellationToken)
@@ -158,7 +187,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         if (idRutaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idRutaWorkflow));
         if (idTareaWorkflow <= 0) throw new ArgumentOutOfRangeException(nameof(idTareaWorkflow));
 
-        var routes = await QueryAsync<WorkflowRouteRow>(new QueryOptions
+        var routes = await ConsultarFilasContextoPersistidoAsync<WorkflowRouteRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias.Trim(), TableName = "rutas_workflow",
             RawSelect = "CAST(Nombre_Ruta AS CHAR) AS RouteName", Filters = new() { ["id_Ruta"] = idRutaWorkflow }, Limit = 2
@@ -168,7 +197,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
             return new(ContextoDocumentalQueryStatus.InvalidConfiguration, null, []);
 
         var routeName = routes[0].RouteName!.Trim();
-        var tasks = await QueryAsync<WorkflowTaskRow>(new QueryOptions
+        var tasks = await ConsultarFilasContextoPersistidoAsync<WorkflowTaskRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias.Trim(),
             TableName = "estados_tarea_workflow etw",
@@ -206,6 +235,13 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         ]);
     }
 
+    /// <summary>Resuelve el gabinete configurado de la tarea y acredita su relación documental.</summary>
+    /// <param name="task">Tarea ya contrastada por el resolutor.</param>
+    /// <param name="workflowAlias">Alias de configuración Workflow.</param>
+    /// <param name="documentAlias">Alias del gabinete documental.</param>
+    /// <param name="cancellationToken">Cancelación de las lecturas.</param>
+    /// <returns>Gabinete canónico o configuración inválida, conservando errores originales de consulta.</returns>
+    /// <remarks>Nombre conservado por contrato público de IContextoDocumentalRepository y sus consumidores existentes; excepción LEG-07.</remarks>
     public async Task<ContextoDocumentalQueryResult> ResolveWorkflowCabinetAsync(
         WorkflowTaskContext task, string workflowAlias, string documentAlias,
         CancellationToken cancellationToken)
@@ -214,7 +250,7 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowAlias);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentAlias);
 
-        var cabinets = await QueryAsync<CabinetRow>(new QueryOptions
+        var cabinets = await ConsultarFilasContextoPersistidoAsync<CabinetRow>(new QueryOptions
         {
             DefaultAlias = workflowAlias.Trim(), TableName = "configuracion_gabinete",
             RawSelect = "CAST(Nombre_Gabinete AS CHAR) AS NombreGabinete",
@@ -236,12 +272,17 @@ public sealed class ContextoDocumentalRepository(IDapperCrudEngine crud) : ICont
         return new(ContextoDocumentalQueryStatus.Ready, [candidate]);
     }
 
-    private async Task<T[]> QueryAsync<T>(QueryOptions options, CancellationToken cancellationToken) where T : class
+    /// <summary>Consulta filas de contexto con el motor compartido y conserva fallo, causa y código sin convertirlos en vacío.</summary>
+    /// <typeparam name="T">Proyección interna de lectura.</typeparam>
+    /// <param name="options">Consulta parametrizada construida por el repositorio.</param>
+    /// <param name="cancellationToken">Cancelación antes y después del motor legacy.</param>
+    /// <returns>Filas materializadas o excepción con causa y código observados.</returns>
+    private async Task<T[]> ConsultarFilasContextoPersistidoAsync<T>(QueryOptions options, CancellationToken cancellationToken) where T : class
     {
         cancellationToken.ThrowIfCancellationRequested();
         var result = await crud.GetAllAsync<T>(options).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!result.Success) throw new InvalidOperationException("Document context persistence query failed.");
+        if (!result.Success) throw new InvalidOperationException("Document context persistence query failed.", result.Cause) { Data = { ["CodigoResultadoListado"] = result.ErrorCode } };
         return result.Data?.ToArray() ?? [];
     }
 
