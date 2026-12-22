@@ -1,3 +1,4 @@
+using MiApp.Models.Models.DocumentProcessing.Office;
 using System.Text.RegularExpressions;
 using MiApp.Models.Models.DocumentProcessing.Ocr;
 using MiApp.Models.Models.DocumentProcessing.IntegracionAlmacenamientoContextoSolicitud;
@@ -38,6 +39,20 @@ public interface IStorageProcessingAdministrativeReadRepository
     /// <param name="cancellationToken">Cancelación de la lectura.</param>
     /// <returns>Motor interno o null, preservando la causa de los fallos de datos.</returns>
     Task<OcrEngineConfig?> ConsultarMotorConfiguradoAsync(StorageProcessingScope scope, long engineId, CancellationToken cancellationToken = default);
+
+    /// <summary>Consulta perfil Office por clave exacta, sin sustituirlo por un perfil OCR.</summary>
+    /// <param name="scope">Ámbito acreditado del servidor.</param>
+    /// <param name="profileKey">Clave pública opaca de perfil Office.</param>
+    /// <param name="cancellationToken">Cancelación de lectura.</param>
+    /// <returns>Configuración Office o null; conserva causa de persistencia.</returns>
+    Task<OfficeProfileConfig?> ConsultarPerfilOfficeConfiguradoAsync(StorageProcessingScope scope, string profileKey, CancellationToken cancellationToken = default);
+
+    /// <summary>Consulta el motor Office asociado sin publicar configuración ejecutable.</summary>
+    /// <param name="scope">Ámbito acreditado.</param>
+    /// <param name="engineId">Motor referenciado por el perfil Office.</param>
+    /// <param name="cancellationToken">Cancelación de lectura.</param>
+    /// <returns>Motor Office o null; no produce una respuesta HTTP.</returns>
+    Task<OfficeEngineConfig?> ConsultarMotorOfficeConfiguradoAsync(StorageProcessingScope scope, long engineId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Usa consultas parametrizadas del store existente para lecturas administrativas.</summary>
@@ -108,4 +123,26 @@ public sealed class StorageProcessingAdministrativeReadRepository(StorageProcess
         return store.Transaction(scope, async session => (await session.Rows<OcrEngineConfig>("ra_ocr_engine_config", new() { ["id"] = engineId }, limit: 1)).SingleOrDefault(), cancellationToken);
     }
 
+
+    /// <summary>Lee el perfil Office exacto dentro de una sesión Dapper del ámbito.</summary>
+    /// <param name="scope">Ámbito acreditado.</param>
+    /// <param name="profileKey">Clave validada de perfil.</param>
+    /// <param name="cancellationToken">Cancelación de la sesión.</param>
+    /// <returns>Perfil configurado o null sin consultar otro catálogo.</returns>
+    public Task<OfficeProfileConfig?> ConsultarPerfilOfficeConfiguradoAsync(StorageProcessingScope scope, string profileKey, CancellationToken cancellationToken = default)
+    {
+        StorageProcessingCanonicalIdentity.Required(profileKey, 80);
+        return store.Transaction(scope, async session => (await session.Rows<OfficeProfileConfig>("ra_office_profile_config", new() { ["profile_key"] = profileKey }, limit: 1)).SingleOrDefault(), cancellationToken);
+    }
+
+    /// <summary>Lee el motor Office exacto manteniendo la cadena interna de persistencia.</summary>
+    /// <param name="scope">Ámbito acreditado.</param>
+    /// <param name="engineId">Identificador positivo de motor.</param>
+    /// <param name="cancellationToken">Cancelación de la sesión.</param>
+    /// <returns>Motor configurado o null.</returns>
+    public Task<OfficeEngineConfig?> ConsultarMotorOfficeConfiguradoAsync(StorageProcessingScope scope, long engineId, CancellationToken cancellationToken = default)
+    {
+        if (engineId <= 0) throw new StorageProcessingException("STORAGE_PROCESSING_PROFILE_INVALID");
+        return store.Transaction(scope, async session => (await session.Rows<OfficeEngineConfig>("ra_office_engine_config", new() { ["id"] = engineId }, limit: 1)).SingleOrDefault(), cancellationToken);
+    }
 }
