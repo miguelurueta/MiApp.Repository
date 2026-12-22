@@ -39,6 +39,16 @@ public interface IStorageProcessingTextQueryRepository
     /// <returns>Fragmentos internos con referencia exacta; el servicio revalida antes de contar/paginar públicamente.</returns>
     Task<IReadOnlyList<StorageProcessingQueryChunk>> ConsultarFragmentosAsync(StorageProcessingIdentity identity, long intentId, long fileId,
         long artifactId, string processor, string? literal, int limit, CancellationToken cancellationToken = default);
+    /// <summary>Lee referencias canónicas sin seleccionar texto ni abrir artefactos.</summary>
+    /// <param name="identity">Identidad común previamente autorizada.</param>
+    /// <param name="intentId">Intención del conjunto confirmado.</param>
+    /// <param name="fileId">Archivo del manifiesto.</param>
+    /// <param name="artifactId">Artefacto del procesador reflejado por el núcleo.</param>
+    /// <param name="processor">OCR u Office; no es un identificador SQL del cliente.</param>
+    /// <param name="limit">Presupuesto de referencias con elemento centinela.</param>
+    /// <param name="cancellationToken">Cancelación de lectura.</param>
+    /// <returns>Referencias comunes con Text vacío; no certifica vigencia física por sí sola.</returns>
+    Task<IReadOnlyList<StorageProcessingQueryChunk>> ConsultarReferenciasFragmentosAsync(StorageProcessingIdentity identity, long intentId, long fileId, long artifactId, string processor, int limit, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Usa Dapper parametrizado y tablas OCR/Office existentes, sin índices o motores nuevos.</summary>
@@ -46,6 +56,29 @@ public interface IStorageProcessingTextQueryRepository
 /// <param name="engine">Motor Dapper de lectura compartido por la aplicación.</param>
 public sealed class StorageProcessingTextQueryRepository(StorageProcessingStore store, IDapperCrudEngine engine) : IStorageProcessingTextQueryRepository
 {
+    /// <summary>Lee referencias canónicas sin seleccionar texto ni abrir artefactos.</summary>
+    /// <param name="identity">Identidad común previamente autorizada.</param>
+    /// <param name="intentId">Intención del conjunto confirmado.</param>
+    /// <param name="fileId">Archivo del manifiesto.</param>
+    /// <param name="artifactId">Artefacto del procesador reflejado por el núcleo.</param>
+    /// <param name="processor">OCR u Office; no es un identificador SQL del cliente.</param>
+    /// <param name="limit">Presupuesto de referencias con elemento centinela.</param>
+    /// <param name="cancellationToken">Cancelación de lectura.</param>
+    /// <returns>Referencias comunes con Text vacío; no certifica vigencia física por sí sola.</returns>
+    public Task<IReadOnlyList<StorageProcessingQueryChunk>> ConsultarReferenciasFragmentosAsync(StorageProcessingIdentity identity, long intentId, long fileId, long artifactId, string processor, int limit, CancellationToken cancellationToken = default) =>
+        store.Transaction<IReadOnlyList<StorageProcessingQueryChunk>>(identity.Scope, async session =>
+        {
+            var query = CrearConsultaFragmentos(identity, intentId, fileId, artifactId, processor, null, limit);
+            query.RawSelect = query.RawSelect!.Replace("c.chunk_text AS Text", "'' AS Text", StringComparison.Ordinal);
+            var result = await engine.GetAllBeginTransAsync<StorageProcessingQueryChunk>(query, session.Connection, session.Transaction, false);
+            if (!result.Success) throw new StorageProcessingException("STORAGE_PROCESSING_DATABASE_FAILED", result.Cause);
+            var rows = result.Data.ToArray();
+            foreach (var row in rows)
+                row.ReferenceKey = StorageProcessingCanonicalIdentity.Encode("storage-fragment-v1", row.ReferenceKey,
+                    StorageProcessingCanonicalIdentity.Number(row.ArtifactId), StorageProcessingCanonicalIdentity.Number(row.ChunkId), row.Hash).Digest;
+            return rows;
+        }, cancellationToken);
+
     private sealed class TotalFragmentos { public long Value { get; init; } }
 
     /// <summary>Selecciona la última intención de cada documento sin tratar esta selección como una página pública.</summary>

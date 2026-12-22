@@ -24,6 +24,13 @@ public interface ISolicitudDocumentalContextEventRepository
     /// <param name="cancelacion">Cancelacion de la consulta.</param>
     /// <returns>Checkpoint actual o nulo si no existe.</returns>
     Task<SolicitudCheckpointFila?> ConsultarCheckpointAsync(StorageProcessingScope ambito, string particion, string proceso, string tipo, CancellationToken cancelacion = default);
+    /// <summary>Consulta el evento exacto de proyección sin cargar ni limitar toda la auditoría del contexto.</summary>
+    /// <param name="ambito">Ámbito acreditado del productor.</param>
+    /// <param name="identidadResuelta">Identidad opaca estable del contexto.</param>
+    /// <param name="eventoOrigen">Evento estable del invocador.</param>
+    /// <param name="cancelacion">Cancelación de lectura.</param>
+    /// <returns>Evento confirmado equivalente o null; conserva causas de persistencia.</returns>
+    Task<SolicitudEventoFila?> ConsultarEventoOrigenAsync(StorageProcessingScope ambito, string identidadResuelta, string eventoOrigen, CancellationToken cancelacion = default);
 }
 
 /// <summary>Consulta eventos y mantiene checkpoints en la transaccion de proyeccion.</summary>
@@ -31,6 +38,23 @@ public interface ISolicitudDocumentalContextEventRepository
 /// <param name="motor">Motor compartido de lecturas y escrituras.</param>
 public sealed class SolicitudDocumentalContextEventRepository(IDbConnectionFactory conexiones, IDapperCrudEngine motor) : ISolicitudDocumentalContextEventRepository
 {
+    /// <summary>Consulta el evento exacto de proyección sin cargar ni limitar toda la auditoría del contexto.</summary>
+    /// <param name="ambito">Ámbito acreditado del productor.</param>
+    /// <param name="identidadResuelta">Identidad opaca estable del contexto.</param>
+    /// <param name="eventoOrigen">Evento estable del invocador.</param>
+    /// <param name="cancelacion">Cancelación de lectura.</param>
+    /// <returns>Evento confirmado equivalente o null; conserva causas de persistencia.</returns>
+    public Task<SolicitudEventoFila?> ConsultarEventoOrigenAsync(StorageProcessingScope ambito, string identidadResuelta, string eventoOrigen, CancellationToken cancelacion = default) =>
+        _persistencia.EjecutarTransaccionAsync(ambito, async sesion =>
+        {
+            var contexto = SolicitudContextoReglas.ObtenerClaveContexto(ambito, identidadResuelta);
+            var evento = StorageProcessingCanonicalIdentity.Encode("solicitud-event-v1", ambito.ScopeKey,
+                SolicitudContextoReglas.ValidarReferencia(eventoOrigen), contexto.Digest, "projection");
+            var fila = (await sesion.ConsultarFilasAsync<SolicitudEventoFila>(new() { ["event_key"] = evento.Digest }, 2).ConfigureAwait(false)).SingleOrDefault();
+            if (fila is not null) SolicitudDocumentalContextIndexRepository.ValidarIdentidadOriginal(fila.PayloadJson, evento.CanonicalBase64);
+            return fila;
+        }, cancelacion);
+
     private readonly PersistenciaContextoSolicitud _persistencia = new(conexiones, motor);
 
     /// <summary>Devuelve auditoria del contexto validando su identidad original ante colisiones.</summary>
@@ -65,7 +89,7 @@ public sealed class SolicitudDocumentalContextEventRepository(IDbConnectionFacto
     /// <param name="proceso">Proceso propietario.</param>
     /// <param name="tipo">Tipo de checkpoint.</param>
     /// <returns>Checkpoint bloqueado o nulo.</returns>
-    private static async Task<SolicitudCheckpointFila?> ConsultarCheckpointInternoAsync(PersistenciaContextoSolicitud.Sesion sesion,
+    internal static async Task<SolicitudCheckpointFila?> ConsultarCheckpointInternoAsync(PersistenciaContextoSolicitud.Sesion sesion,
         StorageProcessingScope ambito, string particion, string proceso, string tipo)
     {
         var clave = StorageProcessingCanonicalIdentity.Encode("solicitud-partition-v1", ambito.ScopeKey, SolicitudContextoReglas.ValidarReferencia(particion));

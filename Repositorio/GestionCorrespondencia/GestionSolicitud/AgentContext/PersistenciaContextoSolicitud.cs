@@ -105,6 +105,54 @@ internal sealed class PersistenciaContextoSolicitud(IDbConnectionFactory conexio
             return filas;
         }
 
+        private sealed class HoraServidor { public DateTime Valor { get; set; } }
+
+        /// <summary>Obtiene UTC desde MySQL sin depender del reloj del worker ni recorrer filas existentes.</summary>
+        /// <returns>Instante UTC usado para comparar y renovar leases en esta transacción.</returns>
+        internal async Task<DateTime> ObtenerHoraServidorAsync()
+        {
+            cancelacion.ThrowIfCancellationRequested();
+            var opciones = CrearOpciones<SolicitudEventoFila>(new() { ["id"] = 0 });
+            opciones.RawSelect = "UTC_TIMESTAMP() AS Valor,COUNT(*) AS Ignorado";
+            opciones.Limit = 1;
+            var resultado = await motor.GetAllBeginTransAsync<HoraServidor>(opciones, conexion, transaccion, false).ConfigureAwait(false);
+            ValidarResultado(resultado);
+            return DateTime.SpecifyKind(resultado.Data.Single().Valor, DateTimeKind.Utc);
+        }
+
+        /// <summary>Bloquea un solo seguimiento vencido del ámbito, recuperando únicamente leases expirados.</summary>
+        /// <returns>Evento pendiente elegible o null; no incluye auditorías históricas ni trabajos de otros ámbitos.</returns>
+        internal async Task<SolicitudEventoFila?> ConsultarSeguimientoVencidoAsync()
+        {
+            cancelacion.ThrowIfCancellationRequested();
+            var opciones = CrearOpciones<SolicitudEventoFila>(new() { ["event_type"] = SeguimientoIndexacionSolicitudRepository.TipoEvento });
+            opciones.RawSelect = string.Join(",", typeof(SolicitudEventoFila).GetProperties().Select(p => StorageProcessingStore.Column(p.Name) + " AS " + p.Name));
+            opciones.RawConditions = ["AND (event_status='pending' OR (event_status='processing' AND (lease_until IS NULL OR lease_until<=UTC_TIMESTAMP()))) AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP())"];
+            opciones.OrderByFields = [new() { Column = "next_attempt_at", Direction = "ASC" }, new() { Column = "id", Direction = "ASC" }];
+            opciones.Limit = 1;
+            var resultado = await motor.GetAllBeginTransAsync<SolicitudEventoFila>(opciones, conexion, transaccion, true).ConfigureAwait(false);
+            ValidarResultado(resultado);
+            return resultado.Data.SingleOrDefault();
+        }
+
+        /// <summary>Actualiza exactamente el evento de seguimiento bloqueado, sin tocar la auditoría de otros procesos.</summary>
+        /// <param name="fila">Evento del ámbito cuya reserva se comprobó dentro de esta transacción.</param>
+        /// <returns>Tarea completada tras modificar una única fila; conserva causa de persistencia.</returns>
+        internal async Task ActualizarEventoSeguimientoAsync(SolicitudEventoFila fila)
+        {
+            cancelacion.ThrowIfCancellationRequested();
+            if (fila.Id <= 0 || fila.ScopeKey != ClaveAmbito || fila.EventType != SeguimientoIndexacionSolicitudRepository.TipoEvento)
+                throw new StorageProcessingException("SOLICITUD_INDEXACION_SEGUIMIENTO_INVALIDO");
+            var opciones = CrearOpciones<SolicitudEventoFila>(new() { ["id"] = fila.Id, ["event_type"] = SeguimientoIndexacionSolicitudRepository.TipoEvento });
+            opciones.UpdateValues = new() { ["event_status"] = fila.EventStatus, ["payload_json"] = fila.PayloadJson,
+                ["retry_count"] = fila.RetryCount, ["error_code"] = fila.ErrorCode, ["error_message"] = null,
+                ["next_attempt_at"] = fila.NextAttemptAt, ["lease_owner"] = fila.LeaseOwner, ["lease_until"] = fila.LeaseUntil,
+                ["processed_at"] = fila.ProcessedAt, ["updated_at"] = fila.UpdatedAt };
+            var resultado = await Escrituras.UpdateExactBeginTransV2Async(opciones, conexion, transaccion, cancelacion).ConfigureAwait(false);
+            ValidarResultado(resultado);
+            if (resultado.TotalRecords != 1) throw new StorageProcessingException("SOLICITUD_INDEXACION_LEASE_PERDIDO");
+        }
+
         /// <summary>Inserta una fila permitida conservando identidad bigint y la causa privada de un fallo.</summary>
         /// <typeparam name="T">Tipo de fila registrado en la lista fija.</typeparam>
         /// <param name="fila">Fila sin identidad autoincremental asignada.</param>

@@ -21,7 +21,7 @@ public interface ISolicitudDocumentalContextRepository
 /// <param name="motor">Motor Dapper compartido.</param>
 public sealed class SolicitudDocumentalContextRepository(IDapperCrudEngine motor) : ISolicitudDocumentalContextRepository
 {
-    /// <summary>Filtra por las referencias recibidas y conserva la causa original del motor en memoria.</summary>
+    /// <summary>Lee solo identificador, radicado, responsable y área; descarta metadata documental/Workflow legacy y conserva la causa del motor.</summary>
     /// <param name="radicado">Relación del caso, opcional si se informa la clave exacta.</param>
     /// <param name="idRespuestaRadicado">Clave positiva opcional.</param>
     /// <param name="alias">Alias resuelto desde la sesión.</param>
@@ -42,8 +42,7 @@ public sealed class SolicitudDocumentalContextRepository(IDapperCrudEngine motor
             {
                 TableName = "ra_respuesta_radicado", DefaultAlias = alias, EnableAudit = false,
                 Columns = ["ID_RESPUESTA_RADICADO AS IdRespuestaRadicado", "RADICADO AS Radicado",
-                    "ID_REMIT_DEST_INT AS IdResponsable", "ID_AREA AS IdArea", "ID_RUTA_WF AS IdRutaWorkflow",
-                    "ID_TAREA_WF AS IdTareaWorkflow", "GABINETE AS GabineteOrigen", "ID_IMAGEN AS IdDocumentoOrigen"],
+                    "ID_REMIT_DEST_INT AS IdResponsable", "ID_AREA AS IdArea"],
                 Filters = filtros, Limit = 2
             });
             cancelacion.ThrowIfCancellationRequested();

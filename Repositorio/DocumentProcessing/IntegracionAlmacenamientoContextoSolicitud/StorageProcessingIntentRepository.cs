@@ -32,6 +32,14 @@ public sealed class StorageProcessingIntentRepository(StorageProcessingStore sto
         }, token);
     public Task<StorageProcessingIntent?> LatestAsync(StorageProcessingIdentity identity, CancellationToken token = default) =>
         store.Transaction(identity.Scope, async s => (await s.Rows<StorageProcessingIntent>("intent", Filters(identity), limit: 1, descending: true)).SingleOrDefault(), token);
+    /// <summary>Registra admisiones nuevas con versión de extracción por páginas; conserva el replay de una admisión v1 ya existente.</summary>
+    /// <param name="admission">Identidad, operación y snapshot autorizado de almacenamiento.</param>
+    /// <param name="requestId">Correlación segura de la admisión.</param>
+    /// <param name="connection">Conexión de la transacción propietaria.</param>
+    /// <param name="transaction">Transacción existente; no cambia históricos al actualizar la versión del extractor.</param>
+    /// <param name="token">Cancelación de las consultas y escritura.</param>
+    /// <returns>Admisión previa compatible o nueva intención v2 por páginas.</returns>
+    /// <remarks>LEG-07: RegisterEnlistedAsync mantiene la firma de IStorageProcessingIntentRepository y sus consumidores de almacenamiento.</remarks>
     public Task<StorageProcessingIntent> RegisterEnlistedAsync(StorageProcessingAdmission admission, string requestId,
         IDbConnection connection, IDbTransaction transaction, CancellationToken token = default)
     {
@@ -40,20 +48,28 @@ public sealed class StorageProcessingIntentRepository(StorageProcessingStore sto
         if (admission.Snapshot.Version != 2 || !policy.Enabled || policy.ProfileKey is null || policy.ProfileVersion is null)
             throw new StorageProcessingException("STORAGE_PROCESSING_ADMISSION_INVALID");
         StorageProcessingCanonicalIdentity.Required(requestId, 120);
-        var key = StorageProcessingCanonicalIdentity.Admission(identity, admission.StorageOperationId, "extract", policy.ProfileKey, policy.ProfileVersion, "storage-files-v1");
+        const string versionExtractor = "storage-files-v2-pages";
+        var key = StorageProcessingCanonicalIdentity.Admission(identity, admission.StorageOperationId, "extract", policy.ProfileKey, policy.ProfileVersion, versionExtractor);
+        var legacyKey = StorageProcessingCanonicalIdentity.Admission(identity, admission.StorageOperationId, "extract", policy.ProfileKey, policy.ProfileVersion, "storage-files-v1");
         var snapshot = StorageProcessingCanonicalIdentity.CanonicalJson(JsonSerializer.Serialize(admission.Snapshot));
         return store.Enlist(identity.Scope, connection, transaction, async session => {
             var filter = Filters(identity); filter["admission_key"] = key.Digest;
             var existing = (await session.Rows<StorageProcessingIntent>("intent", filter, true)).SingleOrDefault();
+            var expectedKey = key;
+            if (existing is null) {
+                filter["admission_key"] = legacyKey.Digest;
+                existing = (await session.Rows<StorageProcessingIntent>("intent", filter, true)).SingleOrDefault();
+                if (existing is not null) expectedKey = legacyKey;
+            }
             if (existing is not null) {
-                StorageProcessingCanonicalIdentity.RequireEquivalent(key, new(existing.AdmissionKey, existing.AdmissionIdentity));
+                StorageProcessingCanonicalIdentity.RequireEquivalent(expectedKey, new(existing.AdmissionKey, existing.AdmissionIdentity));
                 if (existing.PolicySnapshot != snapshot) throw new StorageProcessingException("STORAGE_PROCESSING_ADMISSION_CONFLICT");
                 return existing;
             }
             var row = new StorageProcessingIntent {
                 ScopeKey = identity.Scope.ScopeKey, Cabinet = identity.Cabinet, DocumentId = identity.DocumentId,
                 AdmissionKey = key.Digest, AdmissionIdentity = key.CanonicalBase64, Operation = "extract",
-                ProfileKey = policy.ProfileKey, ProfileVersion = policy.ProfileVersion, ExtractorVersion = "storage-files-v1",
+                ProfileKey = policy.ProfileKey, ProfileVersion = policy.ProfileVersion, ExtractorVersion = versionExtractor,
                 PolicySnapshot = snapshot, RequestId = requestId, Status = "waiting_physical_confirmation", Revision = 1, CreatedAt = DateTime.UtcNow
             };
             row.Id = await session.Insert("intent", row); return row;

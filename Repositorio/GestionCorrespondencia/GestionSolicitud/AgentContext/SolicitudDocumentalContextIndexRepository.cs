@@ -129,7 +129,50 @@ public sealed class SolicitudDocumentalContextIndexRepository(IDbConnectionFacto
             CreatedAt = ahora, UpdatedAt = ahora, ProcessedAt = ahora }).ConfigureAwait(false);
         if (proyeccion.Checkpoint is { } checkpoint)
             await SolicitudDocumentalContextEventRepository.AvanzarCheckpointAsync(sesion, ambito, checkpoint, ahora).ConfigureAwait(false);
+        if (proyeccion.Seguimiento is { } seguimiento)
+            await SeguimientoIndexacionSolicitudRepository.GuardarSeguimientoEnTransaccionAsync(sesion, ambito, contexto, seguimiento, proyeccion.ReservaSeguimiento).ConfigureAwait(false);
         return contexto;
+    }
+
+    /// <summary>Retira referencias activas por revocación sin declarar vacío autorizado; conserva auditoría y avanza el cursor atómicamente.</summary>
+    /// <param name="sesion">Transacción compartida con la reserva del trabajo fallido.</param>
+    /// <param name="ambito">Ámbito original acreditado del evento.</param>
+    /// <param name="identidadResuelta">Identidad exacta del contexto admitido.</param>
+    /// <param name="evento">Identidad opaca del seguimiento, usada para auditar esta revocación.</param>
+    /// <param name="ahora">Instante UTC consultado en MySQL.</param>
+    /// <param name="motivo">access_revoked o reconciliation_failed, determinados por el repositorio de seguimiento.</param>
+    /// <returns>Tarea completada tras invalidar asociaciones, fragmentos, contexto y checkpoint; no altera datos de negocio.</returns>
+    internal static async Task InvalidarContextoSeguimientoAsync(PersistenciaContextoSolicitud.Sesion sesion, StorageProcessingScope ambito,
+        string identidadResuelta, string evento, DateTime ahora, string motivo)
+    {
+        if (motivo is not ("access_revoked" or "reconciliation_failed")) throw new StorageProcessingException("SOLICITUD_INDEXACION_SEGUIMIENTO_INVALIDO");
+        var clave = SolicitudContextoReglas.ObtenerClaveContexto(ambito, identidadResuelta);
+        var contexto = await ConsultarFilaContextoAsync(sesion, clave).ConfigureAwait(false);
+        if (contexto is null) return;
+        var revision = contexto.ContextVersion;
+        contexto.ContextVersion = checked(revision + 1);
+        var actuales = new List<SolicitudDocumentoFila>();
+        var origen = "revocation:" + evento + ":" + contexto.ContextVersion;
+        foreach (var documento in (await sesion.ConsultarFilasAsync<SolicitudDocumentoFila>(new() { ["context_id"] = contexto.Id }).ConfigureAwait(false))
+            .Where(d => ConsultarVinculoVigente(d.MetadataJson)))
+        {
+            actuales.Add(await GuardarAsociacionAsync(sesion, ambito, origen, contexto,
+                new() { Identidad = new(ambito, documento.Gabinete, documento.IdDocumento), Estado = "stale",
+                    MotivoDisponibilidad = motivo }, documento, ahora, false).ConfigureAwait(false));
+        }
+        ActualizarCobertura(contexto, actuales);
+        contexto.ContextStatus = "stale";
+        contexto.InventoryComplete = false;
+        contexto.SourceHash = null;
+        contexto.UpdatedAt = ahora;
+        contexto.IndexedAt = ahora;
+        await sesion.ActualizarFilaAsync(contexto, revision).ConfigureAwait(false);
+        var particion = "solicitud-index:" + identidadResuelta;
+        var anterior = await SolicitudDocumentalContextEventRepository.ConsultarCheckpointInternoAsync(sesion, ambito,
+            particion, "solicitud-index", "revision").ConfigureAwait(false);
+        await SolicitudDocumentalContextEventRepository.AvanzarCheckpointAsync(sesion, ambito,
+            new() { Particion = particion, Proceso = "solicitud-index", Tipo = "revision", Cursor = contexto.ContextVersion,
+                RevisionEsperada = anterior?.Revision ?? 0 }, ahora).ConfigureAwait(false);
     }
 
     /// <summary>Sustituye punteros y fragmentos y registra la referencia previa antes de confirmarlos.</summary>
